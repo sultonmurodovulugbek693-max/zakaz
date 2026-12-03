@@ -41,16 +41,16 @@ to'ldiradi, o'qituvchi titullarni telefon kamerasida skanerlaydi. Natijalar DTM 
   @username / Telegram ID'sini qo'shadi yoki taklif havolasini yuboradi (`t.me/<bot>?start=t_<ID>_<imzo>`).
   Ustoz har o'quvchiga oylik chegara qo'yadi (boshlang'ich 10 ta).
 - **Kursingizni toping**: o'quvchi «O'quvchi» rolini tanlagach viloyat → tumanini tanlaydi va shu yerda kurs ochgan ustozlar (ism, telefon) chiqadi. «🙋 O'quvchisiman» — ism va familiya (majburiy), rasm (ixtiyoriy) bilan ariza; ustozga botda «Tasdiqlash / Rad etish» tugmalari bilan boradi va ilovada «👥 O'quvchilarim → Ro'yxatdan o'tganlar»da ko'rinadi. Tasdiqlansa — o'quvchi ustozga ulanadi (mocklar bepul, esse ustoz kreditidan). «Shunchaki kirayapman» — arizasiz kiradi.
-- **Onlayn mock va esse to'lovi**: test hammaga bepul. Ustoz milliy onlayn mock yaratishda «📝 Esse tekshiruvi»da
+- **Onlayn mock va esse to'lovi**: test hammaga bepul. Ustoz esse mocki yaratishda «📝 Esse tekshiruvi»da
   begonalar uchun narx, kartasi va karta egasini kiritadi (karta keyingi mocklarga eslab qolinadi; narx bo'sh —
   to'lovsiz, begonalar essesini ustoz qo'lda baholaydi). Ustozning o'quvchilari («👥 O'quvchilarim») essesi ustoz
   kreditidan; kredit tugagan bo'lsa o'quvchiga test ichida, ustozga yaratish oynasida ogohlantirish chiqadi.
-  Begona o'quvchi testni yechadi, «45. Esse» o'rnida «🔒 Esse tekshiruvi — N so'm» turadi: «💳 Botda to'lash» —
+  Begona o'quvchi esse mockini ochsa, esse maydoni o'rnida «🔒 Esse tekshiruvi — N so'm» turadi: «💳 Botda to'lash» —
   bot ustoz kartasi va summani yozadi, o'quvchi chek skrinshotini botga yuboradi. AI chekni o'qiydi, kod solishtiradi:
   bugungi sana, summa ≥ narx, qabul qiluvchi karta (oxirgi 4 raqam) yoki ismi, tahrir belgisi yo'q, chek oldin
   ishlatilmagan. To'g'ri bo'lsa — «✅ To'landi», esse maydoni ochiladi (belgilangan javoblar saqlanadi); aks holda
   «⏳ kutib turing» va chek ustozga «Tasdiqlash / Rad etish» bilan boradi. AI tasdiqlaganlari ham ustozga
-  «Bekor qilish» tugmasi bilan keladi. To'lamasa — testni essesiz yuborishi mumkin.
+  «Bekor qilish» tugmasi bilan keladi.
 - **Fayllar**: yangi testga kalit va titul PDF'i bot chatiga keladi; kelmasa — ilovadagi «📥» tugmalari bilan
   to'g'ridan-to'g'ri yuklab olinadi (10 daqiqalik imzolangan havola).
 - **Oflayn kursga ro'yxat**: `/start` dagi tugma — alohida ekran; o'qituvchi tuman tanlaydi, o'quvchining arizasi o'sha tumandagi o'qituvchilarga boradi.
@@ -118,8 +118,8 @@ to'ldiradi, o'qituvchi titullarni telefon kamerasida skanerlaydi. Natijalar DTM 
   Narxni hisobotda ko'rish uchun Render'ga `GEMINI_PRICE_IN` / `GEMINI_PRICE_OUT` (USD, 1 mln token — Google narx
   sahifasidagi modelingiz narxi) yozing.
 - **45 talik onlayn mockda esse matni yozilmaydi**: 44-savoldan keyin o'quvchi esse balini kiritadi (0 yoki 28–75) va
-  «Yakunlash»ni bosadi; bo'sh qoldirsa — natija e'lon qilinguncha kiritadi. Bepul mockda «esseni kim tekshiradi»
-  so'ralmaydi. Esse matni maydoni (va quyidagi rasm → matn) faqat esse tekshiruvini sotib olgan begonaga va esse mockida.
+  «Yakunlash»ni bosadi; bo'sh qoldirsa — natija e'lon qilinguncha kiritadi. «Esseni kim tekshiradi» tanlovi ham, narx
+  va to'lov ham yo'q. Esse matni, rasm → matn va pullik tekshiruv — faqat esse mockida.
 - **Qog'ozdagi esse rasmi → matn (onlayn mock)**: esse maydoni ostida «📷 Qog'ozga yozdingizmi?» — o'quvchi qaysi AI
   o'qishini tanlaydi (🆓 Gemini — bepul, 💎 Claude `PAID_MODEL` — aniqroq; faqat ulanganlari ko'rinadi), keyin rasmni
   ilovada yuklaydi (1–4 bet) yoki «🤖 Botga yuboraman» — sahifalarni botga yuborib «✅ Tayyor» bosadi, bot matnni chatga

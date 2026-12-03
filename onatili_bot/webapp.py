@@ -334,8 +334,8 @@ async def test_info(request: web.Request) -> web.Response:
         "variants": list(keys), "closed": bool(test["closed"]), "theme": test.get("theme") or "classic",
         "essay_topic": test.get("essay_topic"), "submitted": previous["id"] if previous else None,
         "last_name": await run(db.last_name_used, user["id"]), "ai": essay_ai.essay_enabled(),
-        # Katta mock (45 savol): esse matni o'rniga bali kiritiladi; matn maydoni — faqat tekshiruvga to'laganda
-        "essay_text": test["fmt"] == "esse" or (essay_on and not previous and await essay_bought(test, user)),
+        # Katta mock (45 savol): esse matni o'rniga bali kiritiladi; matn maydoni — faqat oldin to'lagan bo'lsa
+        "essay_text": test["fmt"] == "esse" or essay_on,
         "essay_open": essay_on,  # yo'q — ustozda tarif yo'q: test essesiz yechiladi
         "essay_pay": None if previous or not essay_on else await essay_pay_info(test, user),
         "essay_warning": None if previous or not essay_on else await essay_warning(test, user),
@@ -381,7 +381,9 @@ def receipt_check_note(payee: str | None, done: str) -> str:
 
 def mock_price(test: dict, choice: str) -> int:
     """«Bugungi mock» narxi (begonaga): AI yoki ustoz tekshiruvi. Begona o'qituvchida (pul bot kartasiga) kamida
-    min_essay_price — oldin qo'yilgan arzon narx ham ko'tariladi. 0 — bepul."""
+    min_essay_price — oldin qo'yilgan arzon narx ham ko'tariladi. 0 — bepul. 45 talik mock va oddiy test doim bepul (esse sotilmaydi)."""
+    if test["fmt"] != "esse":
+        return 0
     price = int(test.get("price" if choice == "ai" else "price_teacher") or 0)
     if price and plans.platform_routed(test["owner_id"]):
         price = max(price, plans.min_essay_price())
@@ -465,7 +467,7 @@ async def essay_pay_info(test: dict, user: dict) -> dict | None:
     """Onlayn mock: test hammaga bepul. Esseli mock (milliy)da begona o'quvchi (ustozning o'quvchisi emas) esseni
     yuklashdan oldin esse tekshiruvini to'laydi — narxni ustoz mock yaratishda qo'ygan, pul ustoz kartasiga.
     Chekni botga yuboradi, AI tekshiradi. None — to'lov kerak emas (o'quvchisi, to'langan yoki narx qo'yilmagan)."""
-    if test["fmt"] not in ("milliy", "esse") or not await is_outsider(test, user["id"]):
+    if test["fmt"] != "esse" or not await is_outsider(test, user["id"]):  # 45 talik mock: faqat ball kiritiladi
         return None
     if not await run(plans.essay_open, test["owner_id"]):  # esse yopiq — to'lanadigan narsa yo'q
         return None
@@ -523,7 +525,8 @@ def schedule_view(test: dict) -> dict | None:
     return {"opens": ms(test["opens_at"]), "entry": ms(test["entry_until"]), "closes": ms(test["closes_at"]),
             "opens_at": test["opens_at"], "entry_until": test["entry_until"], "closes_at": test["closes_at"],
             "mock_no": test.get("mock_no"), "public": bool(test.get("public_mock")), "phase": mock_phase(test),
-            "price_ai": int(test.get("price") or 0), "price_teacher": int(test.get("price_teacher") or 0),
+            "price_ai": int(test.get("price") or 0) if test["fmt"] == "esse" else 0,
+            "price_teacher": int(test.get("price_teacher") or 0) if test["fmt"] == "esse" else 0,
             "now": int(time.time() * 1000)}
 
 
@@ -548,7 +551,7 @@ async def mock_gate(test: dict, user: dict) -> None:
         await run(db.live_ping, test["id"], user["id"], user["name"] or "Ismsiz", 0, len(test["items"]))
 
 
-CHOICES = {"ai": "🤖 AI tekshiradi", "teacher": "👩‍🏫 Ustoz tekshiradi", "none": "📝 Essesiz — faqat test (bepul)"}
+CHOICES = {"ai": "🤖 AI tekshiradi", "teacher": "👩‍🏫 Ustoz tekshiradi"}
 
 
 async def paid_for_essay(test: dict, student_id: int) -> bool:
@@ -560,33 +563,20 @@ async def paid_for_essay(test: dict, student_id: int) -> bool:
     return await run(db.wallet_balance, test["owner_id"], student_id) > 0
 
 
-async def essay_bought(test: dict, user: dict) -> bool:
-    """Katta mockda (milliy) o'quvchi esse tekshiruvini sotib olganmi — unda esse matnini yozadi, qolganlar faqat ball
-    kiritadi. Pullik vaqtli mockda bepul «ustoz tekshiradi»ni tanlagan ham; vaqtsiz pullik mockda krediti bor begona ham."""
-    pay = await run(db.essay_payment_of, test["id"], user["id"])
-    if pay and pay["status"] == "paid" and pay.get("choice") != "none" \
-            and (int(pay.get("amount") or 0) > 0 or (test.get("opens_at") and mock_paid(test))):
-        return True
-    if test.get("opens_at") or not test.get("price"):
-        return False
-    if await pass_active(test["owner_id"], user["id"]):  # «💎 Tarif» olgan — pullik mock essesi ham ichida
-        return True
-    return await is_outsider(test, user["id"]) and await run(db.wallet_balance, test["owner_id"], user["id"]) > 0
-
-
-def mock_paid(test: dict) -> bool:
-    return bool(mock_price(test, "ai") or mock_price(test, "teacher"))
+async def essay_bought(test: dict, student_id: int) -> bool:
+    """45 talik mockda esse tekshiruvi endi sotilmaydi (faqat ball kiritiladi). Oldin shu test uchun to'lab qo'ygan
+    o'quvchi esse matnini yozadi — puli kuymaydi."""
+    pay = await run(db.essay_payment_of, test["id"], student_id)
+    return bool(pay and pay["status"] == "paid" and int(pay.get("amount") or 0) > 0 and pay.get("choice") != "none")
 
 
 async def essay_allowed(test: dict, student_id: int) -> bool:
-    """Shu o'quvchi shu testda esse yoza oladimi: milliy, ustozda tarif bor (yoki o'quvchi esse uchun to'lagan /
-    krediti bor) va «Bugungi mock»da «Essesiz» tanlanmagan."""
-    if test["fmt"] not in ("milliy", "esse"):
+    """Shu o'quvchi shu onlayn testda esse matnini yoza oladimi: esse mocki — ustozda tarif bor (yoki o'quvchi to'lagan /
+    krediti bor). 45 talik mockda faqat ball kiritiladi (oldin to'lagan bo'lsa — yozadi)."""
+    if test["fmt"] == "milliy":
+        return await essay_bought(test, student_id)
+    if test["fmt"] != "esse":
         return False
-    if test.get("opens_at"):
-        pay = await run(db.essay_payment_of, test["id"], student_id)
-        if pay and pay.get("choice") == "none":
-            return False
     return await run(plans.essay_open, test["owner_id"]) or await paid_for_essay(test, student_id)
 DEFAULT_MOCK_CHANNEL = "@Til_va_adabiyot_Xalilov"  # yangi mockning majburiy obunasida oldindan turadi (o'chirsa bo'ladi)
 
@@ -606,6 +596,10 @@ async def mock_choice_info(test: dict, user: dict) -> dict | None:
         return None
     if test["fmt"] not in ("milliy", "esse"):
         return None  # essesiz test — «esseni kim tekshiradi» so'ralmaydi, darhol boshlanadi
+    if test["fmt"] == "milliy":  # 45 talik mock: faqat ball kiritiladi — tanlov va to'lov yo'q (cheki tekshirilayotgan kutadi)
+        pay = await run(db.essay_payment_of, test["id"], user["id"])
+        if not pay or pay["status"] != "review":
+            return None
     if not await run(plans.essay_open, test["owner_id"]):
         return None  # esse bo'limi yopiq (ustozda tarif yo'q) — mock essesiz, tanlov va to'lov yo'q
     pay = await run(db.essay_payment_of, test["id"], user["id"])
@@ -616,13 +610,7 @@ async def mock_choice_info(test: dict, user: dict) -> dict | None:
     first_free = False
     prices = {"ai": mock_price(test, "ai"), "teacher": mock_price(test, "teacher")} \
         if outsider and not first_free else {"ai": 0, "teacher": 0}
-    prices["none"] = 0
-    if test["fmt"] == "milliy" and not pay and not (prices["ai"] or prices["teacher"]) \
-            and not (mock_paid(test) and await pass_active(test["owner_id"], user["id"])):
-        return None  # bepul katta mock: esse bali qo'lda kiritiladi — tanlov so'ralmaydi (💎 tarif olganda tanlov qoladi)
     keys = ["ai", "teacher"] if essay_ai.essay_enabled() else ["teacher"]
-    if test["fmt"] == "milliy" and any(prices[k] for k in keys):
-        keys.append("none")  # to'lamasa ham testni yechadi — faqat esse yo'q
     titles = dict(CHOICES, teacher="🎓 Ekspert tekshiradi") if test["fmt"] == "esse" else CHOICES
     # Tarifli oddiy ustoz: begonalar puli bot kartasiga (80/20); FREE_IDS / admin — o'z kartasiga
     card = await run(pay_card, test["owner_id"], await run(payee_of, test["owner_id"]))
@@ -855,7 +843,7 @@ async def schedule_save(request: web.Request) -> web.Response:
     floor = await run(plans.min_essay_price) if routed else 0
     prices = []
     for key, what in (("price_ai", "AI tekshiruvi"), ("price_teacher", "Ustoz tekshiruvi")):
-        price = to_int(payload.get(key), 0, f"{what} narxi")
+        price = to_int(payload.get(key), 0, f"{what} narxi") if test["fmt"] == "esse" else 0  # 45 talik mock — bepul
         if price and not 1000 <= price <= 1_000_000:
             raise ApiError(400, f"{what} narxi: 0 (bepul) yoki 1 000 – 1 000 000 so'm")
         if price and price < floor:
@@ -1072,6 +1060,8 @@ async def _paid_test(request: web.Request, user: dict) -> dict:
     test = await run(db.get_test_by_code, request.match_info["code"])
     if not test or (test.get("mode") or "online") != "online" or test["fmt"] not in ("milliy", "esse"):
         raise ApiError(404, "Test topilmadi")
+    if test["fmt"] == "milliy":
+        raise ApiError(409, "Bu mockda esse bali kiritiladi — to'lov kerak emas")
     if test.get("opens_at"):  # jadvalli mockda to'lov — faqat «mock-choice» orqali (kirish vaqti tekshiriladi)
         raise ApiError(409, "To'lov kerak emas")
     if test["closed"]:
@@ -2584,7 +2574,7 @@ async def create_test(request: web.Request) -> web.Response:
     mode = "online" if fmt == "esse" else ("offline" if payload.get("mode") == "offline" else "online")
     # Oflayn (qog'ozdagi) testda majburiy obuna yo'q — o'quvchi testni ilovada ochmaydi
     channels = await resolve_channels(payload.get("channels") or []) if mode == "online" else []
-    price = to_int(payload.get("essay_price") or 0, 0, "Esse narxi") if fmt in ("milliy", "esse") and mode == "online" else 0
+    price = to_int(payload.get("essay_price") or 0, 0, "Esse narxi") if fmt == "esse" else 0
     card = " ".join(str(payload.get("card") or "").split())[:30]
     if price:
         if not 1000 <= price <= 1_000_000:

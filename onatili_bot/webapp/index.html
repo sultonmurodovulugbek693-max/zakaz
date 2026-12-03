@@ -1703,7 +1703,7 @@ VIEWS.answer = async ({ code }) => {
     ${t.fmt !== "oddiy" && t.essay_open !== false && t.essay_pay ? `<div class="section-title"><h2>${t.fmt === "esse" ? "✍️ Esse" : "45. Esse"}</h2><span class="muted small">to'lovdan keyin</span></div>
       ${t.essay_topic ? `<div class="card"><div class="topic">${esc(t.essay_topic)}</div></div>` : ""}${essayPayHTML(t.essay_pay)}` : ""}
     ${scoreOnly ? `<div class="section-title"><h2>45. Esse</h2><span class="muted small">75 ballik</span></div>
-      <div class="card">${t.essay_topic && !t.essay_pay ? `<div class="topic">${esc(t.essay_topic)}</div>` : ""}
+      <div class="card">${t.essay_topic ? `<div class="topic">${esc(t.essay_topic)}</div>` : ""}
         <div class="field"><label for="essay-75">Esse balini kiriting</label>
           <input class="input" id="essay-75" inputmode="numeric" maxlength="2" placeholder="Ball kiriting" autocomplete="off" value="${esc(draft.score75 || "")}"></div>
         <span class="muted small">Ball hali yo'q bo'lsa — bo'sh qoldiring, natija e'lon qilinguncha kiritasiz.</span></div>` : ""}
@@ -1985,7 +1985,7 @@ VIEWS.create = async () => {
       ${st.fmt === "oddiy" ? `<div class="field"><label for="count">Savollar soni (5–100)</label><input class="input" id="count" inputmode="numeric" value="${st.count}"></div>` : ""}
       ${st.fmt === "milliy" || st.fmt === "esse" ? `<div class="field"><label for="topic">Esse mavzusi${st.fmt === "esse" ? "" : " (45-savol vaziyati)"}</label><textarea class="input" id="topic" rows="3" placeholder="Vaziyat matni — esse shu mavzu bo'yicha tekshiriladi">${esc(st.topic)}</textarea>${st.fmt === "esse" ? `<span class="muted small">Mockda faqat shu esse bo'ladi — test savollari yo'q.</span>` : ""}</div>` : ""}
     </div>
-    ${(st.fmt === "milliy" || st.fmt === "esse") && st.mode !== "offline" && !(st.mock && st.mock.on) ? essayPriceHTML(st) : ""}
+    ${st.fmt === "esse" && !(st.mock && st.mock.on) ? essayPriceHTML(st) : ""}
     ${st.mode === "offline" ? checkModeHTML(st) : ""}
     ${st.fmt === "esse" ? "" : `<div class="section-title"><h2>Kalit</h2><span class="muted small" id="key-count"></span></div>
     ${bubbleSheet(items, key)}`}
@@ -2000,7 +2000,7 @@ VIEWS.create = async () => {
       }).join("")}
       <span class="muted small">Uchtadan istalgani to'g'ri. Katta-kichik harf, o'/oʻ, bo'shliq va kirillcha xato emas.</span></div>` : ""}
     ${st.mode === "offline" ? "" : channelEditorHTML(st.channels)}
-    ${st.mode !== "offline" && (st.fmt === "milliy" || st.fmt === "esse") && (S.boot || {}).can_mock ? mockSetupHTML(st.mock || (st.mock = mockDefaults()), st.fmt !== "esse") : ""}
+    ${st.mode !== "offline" && (st.fmt === "milliy" || st.fmt === "esse") && (S.boot || {}).can_mock ? mockSetupHTML(st.mock || (st.mock = mockDefaults()), st.fmt !== "esse", st.fmt) : ""}
     <div class="sticky-bottom"><div><button class="btn block" id="save">${st.fmt === "esse" ? "Esse mockni saqlash" : "Saqlash va PDF olish"}</button></div></div>
   </div>`;
   function collect() {
@@ -2069,18 +2069,18 @@ VIEWS.create = async () => {
     if (st.title.trim().length < 2) { toast("Test nomini yozing"); haptic("error"); return; }
     if (st.fmt === "esse" && st.topic.trim().length < 5) { toast("Esse mavzusini yozing"); haptic("error"); return; }
     if (st.mock && st.mock.on && st.fmt !== "oddiy" && st.mode !== "offline" && (S.boot || {}).can_mock) {
-      const bad = mockProblem(st.mock); if (bad) { toast(bad); haptic("error"); return; }
+      const bad = mockProblem(st.mock, st.fmt); if (bad) { toast(bad); haptic("error"); return; }
     }
     const miss = items.filter(i => !st.keys.A[i.label]);
     if (miss.length) { toast(`${miss.slice(0, 5).map(i => i.label).join(", ")}${miss.length > 5 ? "…" : ""} — kaliti yo'q`); haptic("error"); return; }
     const btn = document.getElementById("save"); btn.disabled = true; btn.textContent = "Saqlanmoqda…";
     try {
-      const res = await api("/api/teacher/tests", { title: st.title, fmt: st.fmt, mode: st.mode, count: st.count, essay_topic: st.topic, theme: st.theme, check_mode: st.mode === "offline" ? (st.checkMode || "free") : "free", essay_price: st.fmt !== "oddiy" && st.mode !== "offline" ? +(st.essayPrice || 0) : 0, card: st.card || "", holder: st.holder || "", keys: { A: st.keys.A }, channels: st.mode === "offline" ? [] : st.channels.map(c => c.chat_id) });
+      const res = await api("/api/teacher/tests", { title: st.title, fmt: st.fmt, mode: st.mode, count: st.count, essay_topic: st.topic, theme: st.theme, check_mode: st.mode === "offline" ? (st.checkMode || "free") : "free", essay_price: st.fmt === "esse" ? +(st.essayPrice || 0) : 0, card: st.card || "", holder: st.holder || "", keys: { A: st.keys.A }, channels: st.mode === "offline" ? [] : st.channels.map(c => c.chat_id) });
       S.flash = createdFlash(res);
       if (st.mock && st.mock.on && st.fmt !== "oddiy" && st.mode !== "offline" && (S.boot || {}).can_mock) {
         // Test saqlandi — endi jadval, narxlar va savollar fayli (xato bo'lsa test sahifasida tuzatiladi)
         btn.textContent = "E'lon qilinmoqda…";
-        try { await saveMock(res.id, st.mock); }
+        try { await saveMock(res.id, st.mock, st.fmt); }
         catch (e) { toast("⚠️ Test saqlandi, lekin e'lon: " + e.message + " — test sahifasida tuzating"); haptic("error"); }
         S.create = null; S.saveDraft = null; clearDraft(); S.boot = null; S.mockFiles = null; haptic("success");
         S.stack = []; S.current = { view: "home", params: {} };
@@ -2155,7 +2155,8 @@ function mockDefaults() {
   return { on: !!(S.boot || {}).can_mock, public: true, date: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
            opens: "20:00", entry: "22:00", closes: "23:00", paid: null, priceAi: "", priceTeacher: "" };
 }
-function mockSetupHTML(m, withFiles = true) {
+// Narx — faqat esse mockida: 45 talik mockda esse tekshirilmaydi, o'quvchi balini kiritadi (bepul)
+function mockSetupHTML(m, withFiles, fmt) {
   const b = S.boot || {}, files = S.mockFiles || [];
   return `<div class="card" id="mock-box"><div class="section-title"><h2>📅 E'lon qilish</h2><span class="muted small">vaqtli mock</span></div>
     <span class="muted small">Vaqtida ochilib-yopiladi; esse tekshiruvi, natija va sertifikatlar o'zi yuboriladi.</span>
@@ -2169,15 +2170,16 @@ function mockSetupHTML(m, withFiles = true) {
         <div class="field" style="min-width:0"><label for="mk-opens">Ochiladi</label><input class="input" id="mk-opens" type="time" value="${esc(m.opens)}" style="width:100%;min-width:0"></div>
         <div class="field" style="min-width:0"><label for="mk-entry">Qabul yopiladi</label><input class="input" id="mk-entry" type="time" value="${esc(m.entry)}" style="width:100%;min-width:0"></div>
         <div class="field" style="min-width:0"><label for="mk-closes">Tugaydi</label><input class="input" id="mk-closes" type="time" value="${esc(m.closes)}" style="width:100%;min-width:0"></div></div>
+      ${fmt !== "esse" ? (fmt === "milliy" ? `<span class="muted small">🎁 Hamma uchun bepul. Esse balini o'quvchi o'zi kiritadi.</span>` : "") : `
       <div class="field"><label>Mock bepulmi yoki pullik? Birini tanlang</label><div class="chips">
         <button type="button" class="chip ${m.paid === false ? "on" : ""}" data-mock-paid="0">🎁 Bepul</button>
         <button type="button" class="chip ${m.paid ? "on" : ""}" data-mock-paid="1">💳 Pullik</button></div></div>
-      ${m.paid ? `<span class="muted small">Narx begonalar uchun (o'quvchilaringiz va tarif olganlarga bepul). 0 yoki bo'sh — bepul. To'lamagan testni essesiz yechadi.</span>
+      ${m.paid ? `<span class="muted small">Narx begonalar uchun (o'quvchilaringiz va tarif olganlarga bepul). 0 yoki bo'sh — bepul.</span>
       ${b.revshare ? revshareWarnHTML(b.revshare.teacher_percent, b.revshare.min_price) : ""}
       <div class="row" style="gap:8px">
         <div class="field" style="flex:1"><label for="mk-pai">🤖 AI tekshirsa (so'm)</label><input class="input" id="mk-pai" inputmode="numeric" value="${esc(m.priceAi)}" placeholder="0 — bepul"></div>
         <div class="field" style="flex:1"><label for="mk-pteacher">👩‍🏫 Ustoz tekshirsa (so'm)</label><input class="input" id="mk-pteacher" inputmode="numeric" value="${esc(m.priceTeacher)}" placeholder="0 — bepul"></div></div>`
-      : m.paid === false ? `<span class="muted small">🎁 Hamma uchun bepul. Esse mockida esseni AI tekshiradi (kreditingizdan), 45 talik mockda esse bali qo'lda kiritiladi.</span>` : ""}
+      : m.paid === false ? `<span class="muted small">🎁 Hamma uchun bepul — esse AI'da tekshiriladi (kreditingizdan).</span>` : ""}`}
       ${withFiles ? `<div class="field"><label for="mk-files">📎 Savollar — PDF va/yoki rasmlar</label>
         <input class="input" id="mk-files" type="file" accept="application/pdf,image/*" multiple>
         <span class="muted small" id="mk-files-list">${files.length ? files.map(f => "• " + esc(f.name)).join("<br>") : "Mock ochilganda ko'rinadi. Keyin ham qo'shsa bo'ladi."}</span></div>` : ""}` : ""}
@@ -2201,10 +2203,11 @@ function bindMockSetup(m, redraw) {
   };
 }
 // Saqlashdan oldin: vaqtlar tartibi, yopilish o'tib ketmagan, narx 0 yoki 1 000 dan
-function mockProblem(m) {
+function mockProblem(m, fmt) {
   if (!m.date || !m.opens || !m.entry || !m.closes) return "Sana va uchala vaqtni kiriting";
   if (!(m.opens < m.entry && m.entry <= m.closes)) return "Tartib: ochiladi → qabul yopiladi → tugaydi";
   if (new Date(`${m.date}T${m.closes}`) < new Date()) return "Tugash vaqti o'tib ketgan";
+  if (fmt !== "esse") return null;
   if (m.paid == null) return "Mock bepulmi yoki pullik — birini tanlang";  // standart tanlov yo'q: ustoz o'zi hal qiladi
   if (m.paid) {
     for (const p of [m.priceAi, m.priceTeacher]) if (+p && +p < 1000) return "Narx 0 (bepul) yoki 1 000 so'mdan";
@@ -2212,9 +2215,10 @@ function mockProblem(m) {
   }
   return null;
 }
-async function saveMock(testId, m) {
+async function saveMock(testId, m, fmt) {
+  const paid = fmt === "esse" && m.paid;
   await api(`/api/teacher/test/${testId}/schedule`, { date: m.date, opens: m.opens, entry: m.entry, closes: m.closes,
-    public: !!m.public, price_ai: m.paid ? +m.priceAi || 0 : 0, price_teacher: m.paid ? +m.priceTeacher || 0 : 0 });
+    public: !!m.public, price_ai: paid ? +m.priceAi || 0 : 0, price_teacher: paid ? +m.priceTeacher || 0 : 0 });
   for (const file of S.mockFiles || []) {  // bittadan — katta PDF ham sig'adi
     const form = new FormData(); form.append("file", file, file.name);
     await apiForm(`/api/teacher/test/${testId}/files`, form);
@@ -2481,8 +2485,8 @@ function mockChoicePage(code, data) {
       <span class="muted small">AI chekni tekshiradi — to'g'ri bo'lsa mock darhol ochiladi va bot xabar beradi.</span>
       <button type="button" class="btn ghost block" id="mc-check">🔄 Tekshirish</button></div>` : `
     <div class="list">${ch.options.map(o => `<button type="button" class="item ${ch.chosen === o.key ? "on" : ""}" data-mc="${o.key}">
-      <span class="ico">${o.key === "ai" ? "🤖" : o.key === "none" ? "📝" : "👩‍🏫"}</span>
-      <span><b>${esc(o.title)}</b><small>${o.key === "ai" ? "AI imtihondagidek 75 ballik shkalada tekshiradi — natija tez chiqadi" : o.key === "none" ? "Test savollarini bepul yechasiz, esse tekshirilmaydi — balini o'zingiz kiritasiz" : "Ustoz o'zi o'qib baholaydi — natija ustoz tekshirgach chiqadi"}</small></span>
+      <span class="ico">${o.key === "ai" ? "🤖" : "👩‍🏫"}</span>
+      <span><b>${esc(o.title)}</b><small>${o.key === "ai" ? "AI imtihondagidek 75 ballik shkalada tekshiradi — natija tez chiqadi" : "Ustoz o'zi o'qib baholaydi — natija ustoz tekshirgach chiqadi"}</small></span>
       <span class="pill-tag ${o.price ? "wait" : "done"}">${o.price ? `${sum(o.price)} so'm${o.credits ? ` · ${o.credits} kr` : ""}` : "Bepul"}</span></button>`).join("")}</div>
     ${ch.balance ? `<div class="card small"><span>💳 Sizda <b>${ch.balance} kredit</b> bor — pullik variantni tanlasangiz, kreditdan yechishni so'raymiz.</span></div>` : ""}
     ${ch.status === "rejected" ? `<div class="card small" style="border:1.5px solid var(--bad)">❌ Chek tasdiqlanmadi${ch.note ? `: ${esc(ch.note)}` : ""}. Qayta tanlab, to'g'ri chekni yuboring.</div>` : ""}
@@ -2565,12 +2569,12 @@ function teacherMockHTML(t, d) {
       <span><b>${esc(f.name)}</b><small>${(f.size / 1048576).toFixed(1)} MB</small></span>
       <span class="row" style="gap:6px"><button type="button" class="btn plain sm" data-mf-open="${esc(f.url)}">Ko'rish</button>
       <button type="button" class="btn plain sm" data-mf-del="${f.id}" aria-label="O'chirish">✕</button></span></div>`).join("");
-  return `${mockSetupHTML(m, false)}
+  return `${mockSetupHTML(m, false, t.fmt)}
     ${d.own_link ? `<div class="card"><b>👥 O'quvchilarim uchun havola</b>
       <span class="muted small">Shu havoladan kirganga mock va esse bepul (limitingizdan). Begonalarga bermang.</span>
       <div class="row" style="gap:8px"><button type="button" class="btn ghost" id="tm-own-share" style="flex:1">📨 Havolani ulashish</button><button type="button" class="btn plain" id="tm-own-copy">📋</button></div></div>` : ""}
     <div class="card">${s ? `<span class="small">${s.public && s.mock_no ? `📢 Mock №${s.mock_no} — hamma o'quvchilar bosh sahifasida` : "🔑 Faqat kod bilan kiriladi"} · 👥 <b>${d.signups}</b> kishi qatnashmoqchi</span>` : `<span class="muted small">Jadval hali qo'yilmagan.</span>`}
-      <button type="button" class="btn block" id="tm-save">${m.on ? "💾 Jadval va narxlarni saqlash" : s ? "Jadvalni olib tashlash" : "Saqlash"}</button></div>
+      <button type="button" class="btn block" id="tm-save">${m.on ? (t.fmt === "esse" ? "💾 Jadval va narxlarni saqlash" : "💾 Jadvalni saqlash") : s ? "Jadvalni olib tashlash" : "Saqlash"}</button></div>
     <div class="card"><div class="section-title"><h2>📎 Savollar</h2><span class="muted small">${d.files.length} ta fayl</span></div>
       <span class="muted small">PDF yoki rasm, har biri 20 MB gacha.</span>
       ${files ? `<div class="list">${files}</div>` : ""}
@@ -2583,10 +2587,10 @@ function bindTeacherMock(t, d) {
   const save = document.getElementById("tm-save");
   if (save) save.onclick = async () => {
     collectMock(m);
-    if (m.on) { const bad = mockProblem(m); if (bad) { toast(bad); haptic("error"); return; } }
+    if (m.on) { const bad = mockProblem(m, t.fmt); if (bad) { toast(bad); haptic("error"); return; } }
     save.disabled = true;
     try {
-      if (m.on) await saveMock(t.id, m); else await api(`/api/teacher/test/${t.id}/schedule`, { clear: true });
+      if (m.on) await saveMock(t.id, m, t.fmt); else await api(`/api/teacher/test/${t.id}/schedule`, { clear: true });
       haptic("success"); toast(m.on ? "✅ Jadval saqlandi" : "Jadval olib tashlandi"); S.mockEdit = null; rerender();
     } catch (e) { toast(e.message); haptic("error"); save.disabled = false; }
   };
@@ -3099,7 +3103,7 @@ function essayPayHTML(p) {
     ${walletPacksHTML(p)}
     ${review ? "" : `<button type="button" class="btn ${(p.packs || []).length ? "ghost" : ""} block" id="pw-bot">💳 Faqat shu esse — ${sum(p.price)} so'm</button>`}
     <button type="button" class="btn ghost block" id="pw-check">🔄 To'ladim — tekshirish</button>
-    <span class="muted small">Belgilagan javoblaringiz saqlanadi. To'lamasangiz — testni essesiz yuborishingiz mumkin.</span></div>`;
+    <span class="muted small">Belgilagan javoblaringiz saqlanadi. </span></div>`;
 }
 // Kredit paketlari: bitta chek — bir nechta esse (shu ustozning hamma mocklari va bot orqali tekshiruv uchun)
 function walletPacksHTML(p) {

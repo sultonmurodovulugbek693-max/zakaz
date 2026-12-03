@@ -1129,7 +1129,10 @@ class EssayPaid(ServerBase):
     async def test_price_validation_and_card_saved(self):
         items = structure.build_items("milliy", 45)
         key = {i["label"]: ("A" if i["kind"] == "choice" else "kitob") for i in items}
-        base = {"title": "Mock", "fmt": "milliy", "mode": "online", "keys": {"A": key}, "channels": []}
+        big = {"title": "Mock", "fmt": "milliy", "mode": "online", "keys": {"A": key}, "channels": []}
+        status, r = await self.post("/api/teacher/tests", {**big, "essay_price": 15000, "card": "8600123412341234"})
+        self.assertEqual((status, db.get_test(r["id"])["price"]), (200, 0))  # 45 talik mockda esse sotilmaydi
+        base = {"title": "Mock", "fmt": "esse", "mode": "online", "essay_topic": "Sinov esse mavzusi", "channels": []}
         self.assertEqual((await self.post("/api/teacher/tests", {**base, "essay_price": 15000}))[0], 400)  # kartasiz
         self.assertEqual((await self.post("/api/teacher/tests", {**base, "essay_price": 50, "card": "8600123412341234"}))[0], 400)
         test = await self.paid_mock()
@@ -1754,7 +1757,7 @@ class EssayScan(ServerBase):
             notices.append(a)
         webapp.HOOKS.update(essay_scan_notice=notice, essay_scan_start=notice,
                             bot_username=lambda: asyncio.sleep(0, "test_bot"))
-        _, r = await self.create(mode="online", fmt="milliy")
+        _, r = await self.create(mode="online", fmt="esse")
         self.test = db.get_test(r["id"])
         db.link_student(OWNER, STUDENT)
         self.user = {"id": STUDENT, "name": "O'quvchi", "username": "s"}
@@ -1798,7 +1801,7 @@ class EssayScan(ServerBase):
         self.user = {"id": OTHER, "name": "Begona", "username": None}
         self.assertEqual((await self.upload("gemini"))[0], 402)
         self.user = {"id": STUDENT, "name": "O'quvchi", "username": "s"}
-        await self.post(f"/api/test/{self.test['code']}/submit", {"variant": "A", "name": "Ali Valiyev", "answers": {}})
+        await self.post(f"/api/test/{self.test['code']}/submit", {"variant": "A", "name": "Ali Valiyev", "answers": {}, "essay": "Vatan — bu ona. " * 30})
         self.assertEqual((await self.upload("gemini"))[0], 409)
 
     async def test_bot_route(self):
@@ -2484,7 +2487,7 @@ class ScheduledMock(ServerBase):
         await self.post("/api/teacher/settings", {"card": "8600123456789012", "holder": "Ustoz Aliyev"})
         status, s = await self.post("/api/teacher/settings", {"student_tariffs": [{"days": 30, "price": "50000"}, {"days": 90, "price": ""}]})
         self.assertEqual((status, s["student_tariffs"]), (200, [{"days": 30, "price": 50000}]))
-        _, r = await self.create("online", fmt="milliy")
+        _, r = await self.create("online", fmt="esse")
         test = db.get_test(r["id"])
         await self.post(f"/api/teacher/test/{test['id']}/schedule", {"date": "2026-11-20", "opens": "20:00", "entry": "22:00",
                                                                      "closes": "23:00", "public": True, "price_ai": 15000})
@@ -2517,7 +2520,6 @@ class ScheduledMock(ServerBase):
         self.at(20, 30)
         err = (await self.get(f"/api/test/{test['code']}"))[1]
         self.assertEqual([o["price"] for o in err["mock_choice"]["options"]], [0, 0])
-        self.assertTrue(await webapp.essay_bought({**test, "opens_at": None, "price": 15000}, self.user))  # esse matnini yozadi
         self.assertEqual((await self.get("/api/bootstrap"))[1]["passes"][0]["until"], "2026-12-20 19:00")
 
         # Ustoz AI tasdiqlaganini bekor qiladi — kunlar qaytib olinadi, narx yana chiqadi
@@ -2681,8 +2683,7 @@ class ScheduledMock(ServerBase):
         self.assertEqual((await self.get("/api/bootstrap"))[1]["default_channel"], "@Til_va_adabiyot_Xalilov")
 
     async def test_big_mock_takes_essay_score_not_text(self):
-        """45 talik mock: bepul bo'lsa tanlov so'ralmaydi, esse matni o'rniga bali kiritiladi va natijaga qo'shiladi;
-        esse tekshiruviga to'lagan begona — matn yozadi."""
+        """45 talik mock: tanlov ham, to'lov ham yo'q — esse matni o'rniga bali kiritiladi va natijaga qo'shiladi."""
         await self.post("/api/teacher/settings", {"card": "8600123456789012", "holder": "Ustoz Aliyev"})
         day = {"date": "2026-11-20", "opens": "20:00", "entry": "22:00", "closes": "23:00", "public": True}
         _, r = await self.create("online", fmt="milliy")
@@ -2711,20 +2712,29 @@ class ScheduledMock(ServerBase):
         self.assertEqual((status, db.get_essay(res["attempt_id"])["status"]), (200, "none"))
         self.assertTrue((await self.get(f"/api/my-essay/{res['attempt_id']}"))[1]["can_self"])
 
-        self.assertEqual((await self.get(f"/api/test/{paid['code']}"))[0], 402)  # pullik: begonaga tanlov bor
-        await self.post(f"/api/test/{paid['code']}/mock-choice", {"choice": "none"})
-        self.assertFalse((await self.get(f"/api/test/{paid['code']}"))[1]["essay_text"])
+        # Oldin pullik qilingan 45 talik mock ham: tanlov, to'lov va narx yo'q; kelgan esse matni tashlab yuboriladi
+        db.set_mock_prices(paid["id"], 15000, 10000)
+        card = next(m for m in (await self.get("/api/bootstrap"))[1]["mocks"] if m["code"] == paid["code"])
+        self.assertEqual((card["price"], card["schedule"]["price_ai"], card["schedule"]["price_teacher"]), (0, 0, 0))
+        status, info = await self.get(f"/api/test/{paid['code']}")
+        self.assertEqual((status, info["essay_text"], info["essay_pay"], info["readers"]), (200, False, None, []), info)
+        status, res = await self.post(f"/api/test/{paid['code']}/submit", {**body, "essay": self.ESSAY, "essay_score75": 51})
+        self.assertEqual((status, res["essay"], db.get_essay(res["attempt_id"])["status"]), (200, False, "self"))
+        # Yangilanishdan oldin to'lab qo'ygan o'quvchi — esse matnini yozadi, ustoz baholaydi
         self.as_user(OTHER)
-        await self.post(f"/api/test/{paid['code']}/mock-choice", {"choice": "teacher"})
-        db.decide_essay_payment(db.essay_payment_of(paid["id"], OTHER)["id"], "paid", ("open",))
+        db.start_essay_payment(paid["id"], OTHER, 10000, "teacher")
+        pay = db.essay_payment_of(paid["id"], OTHER)
+        db.decide_essay_payment(pay["id"], "paid", ("open",))
         self.assertTrue((await self.get(f"/api/test/{paid['code']}"))[1]["essay_text"])
+        status, res = await self.post(f"/api/test/{paid['code']}/submit", {**body, "essay": self.ESSAY})
+        self.assertEqual((status, res["essay"], db.get_essay(res["attempt_id"])["status"]), (200, True, "manual"))
 
     async def test_paying_student_not_locked_out_after_entry(self):
         """Kirish vaqtida to'lovni boshlagan o'quvchi — chek tekshirilguncha kirish vaqti o'tsa ham mockka kiradi.
         Ochmagan o'quvchi kirish vaqtidan keyin to'lay olmaydi (kredit ham yechilmaydi); ochilmasdan oldin ham."""
         await self.post("/api/teacher/settings", {"card": "8600123456789012", "holder": "Ustoz Aliyev"})
         await self.post("/api/teacher/packs", {"packs": [{"essays": 1, "price": 5000}]})
-        _, r = await self.create("online", fmt="milliy")
+        _, r = await self.create("online", fmt="esse")
         test = db.get_test(r["id"])
         await self.post(f"/api/teacher/test/{test['id']}/schedule", {"date": "2026-11-20", "opens": "20:00", "entry": "22:00",
                                                                      "closes": "23:00", "public": True, "price_ai": 15000})
@@ -2977,8 +2987,8 @@ class RevenueShare(ServerBase):
 
     async def test_paid_teacher_public_mock_platform_share(self):
         """Tarifli oddiy ustoz «Bugungi mock»ni hammaga e'lon qiladi: begona to'lovi bot kartasiga (kamida 10 000),
-        chekni ustoz tasdiqlaydi — 20% balansiga; to'lamagan begona «Essesiz» tanlaydi."""
-        status, r = await self.mock(15000, fmt="milliy")
+        chekni ustoz tasdiqlaydi — 20% balansiga."""
+        status, r = await self.mock(15000, fmt="esse")
         test = db.get_test(r["id"])
         start = plans.now().replace(second=0, microsecond=0) - timedelta(minutes=5)
         fmt = "%Y-%m-%d %H:%M"
@@ -2997,7 +3007,7 @@ class RevenueShare(ServerBase):
         self.user = {"id": OTHER, "name": "Begona", "username": "b"}
         info = await webapp.mock_choice_info(test, self.user)
         self.assertEqual(info["card"], "9860 1111 2222 3333")  # bot kartasi, ustozniki emas
-        self.assertEqual([(o["key"], o["price"]) for o in info["options"]], [("ai", 10_000), ("teacher", 0), ("none", 0)])
+        self.assertEqual([(o["key"], o["price"]) for o in info["options"]], [("ai", 10_000), ("teacher", 0)])
         status, res = await self.post(f"/api/test/{test['code']}/mock-choice", {"choice": "ai"})
         self.assertEqual((status, res["status"]), (200, "open"), res)
         pay = db.essay_payment_of(test["id"], OTHER)
@@ -3007,16 +3017,6 @@ class RevenueShare(ServerBase):
         self.assertEqual((await webapp.check_essay_receipt(pay["id"], b"chek-m", "image/jpeg"))["status"], "review")
         await webapp.decide_essay_payment(pay["id"], True, OWNER)  # ustoz tasdiqladi
         self.assertEqual(db.earnings_balance(OWNER), 2000)
-
-        # To'lamagan begona: «Essesiz» — test ochiladi, esse qabul qilinmaydi
-        self.user = {"id": STUDENT, "name": "Bola", "username": "s"}
-        status, res = await self.post(f"/api/test/{test['code']}/mock-choice", {"choice": "none"})
-        self.assertEqual((status, res["status"]), (200, "paid"), res)
-        info = await (await self.client.get(f"/api/test/{test['code']}")).json()
-        self.assertFalse(info["essay_open"])
-        status, res = await self.post(f"/api/test/{test['code']}/submit", {"name": "Bola Bolayev", "answers": {},
-                                                                           "essay": "Esse matni. " * 40})
-        self.assertEqual((status, res["essay"]), (200, False), res)
 
     async def test_paid_essay_survives_plan_expiry(self):
         """O'quvchi esse uchun to'lagan yoki krediti bor — ustozning tarifi keyin tugasa ham esse qabul qilinadi va AI
@@ -3064,12 +3064,12 @@ class RevenueShare(ServerBase):
         with self.assertRaises(webapp.ApiError):  # tarifsiz ustozdan kredit ham sotib olinmaydi
             await webapp.wallet_order(OWNER, self.user, 1)
         self.assertFalse(bot.sells_credit(OWNER))
-        # Tarif olindi — esse yana ochiq (begona to'laydi)
+        # Tarif olindi — 45 talik mockda baribir faqat ball: to'lov so'ralmaydi
         plans.grant(OWNER, "month")
         self.user = {"id": STUDENT, "name": "Yangi", "username": "y"}
         info = await (await self.client.get(f"/api/test/{test['code']}")).json()
-        self.assertTrue(info["essay_open"])
-        self.assertEqual(info["essay_pay"]["price"], 15000)
+        self.assertEqual((info["essay_text"], info["essay_pay"]), (False, None))
+        self.assertEqual((await self.post(f"/api/test/{test['code']}/essay-pay", {}))[0], 409)
 
     async def test_ai_approved_receipt_shares_and_old_cheap_price_raised(self):
         status, r = await self.mock(15000)

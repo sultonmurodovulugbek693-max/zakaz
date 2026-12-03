@@ -1463,7 +1463,7 @@ def public_mocks(since: str, now: str, limit: int = 3) -> list[dict]:
     yaqinda yopilganlari (eng oxirgisi birinchi) — yopilganlar yangi mockni ro'yxatdan siqib chiqarmasin."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT t.id, t.code, t.title, t.owner_id, t.price, t.closed, t.opens_at, t.entry_until, t.closes_at, t.mock_no, "
+            "SELECT t.id, t.code, t.title, t.fmt, t.owner_id, t.price, t.closed, t.opens_at, t.entry_until, t.closes_at, t.mock_no, "
             "t.public_mock, t.price_teacher, "
             "t.mock_state, u.full_name AS owner_name, (SELECT COUNT(*) FROM mock_signups s WHERE s.test_id = t.id) AS signups "
             "FROM tests t LEFT JOIN users u ON u.tg_id = t.owner_id "
