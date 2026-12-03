@@ -1584,7 +1584,8 @@ def rubric_view(teacher_id: int) -> dict:
     admin = plans.is_admin(teacher_id)
     return {"chosen": essay_ai.rubric_choice() if admin else essay_ai.rubric_of(teacher_id),
             "own": admin or essay_ai.own_rubric(teacher_id) is not None, "for_all": admin,
-            "options": [{"key": k, "name": v["name"], "about": v["about"]} for k, v in essay_ai.RUBRICS.items()]}
+            "options": [{"key": k, "name": v["name"], "short": v["short"], "about": v["about"]}
+                        for k, v in essay_ai.RUBRICS.items()]}
 
 
 async def save_rubric(teacher_id: int, rubric: str) -> None:

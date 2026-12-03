@@ -173,10 +173,12 @@ SYSTEM_PROMPT_CLASSIC = (
 RUBRICS = {
     "official": {"name": "UZBMB rasmiy jadvali (2 / 1,5 / 1 / 0,5)", "rubric": RUBRIC_OFFICIAL,
                  "steps": SCORE_STEPS_OFFICIAL, "prompt": SYSTEM_PROMPT_OFFICIAL,
-                 "about": "Imtihondagidek: 12 mezon, har biri 2 / 1,5 / 1 / 0,5 ball — jami 24 → 75 ballik shkala"},
+                 "short": "UZBMB rasmiy jadvali",
+                 "about": "imtihondagidek — 12 mezon, har biri 2 / 1,5 / 1 / 0,5 ball, jami 24 → 75 ballik shkala"},
     "classic": {"name": "Eski mezon (12 × 0 / 1 / 2)", "rubric": RUBRIC_CLASSIC,
                 "steps": [0, 1, 2], "prompt": SYSTEM_PROMPT_CLASSIC,
-                "about": "12 mezon, har biri faqat butun ball: 2 / 1 / 0 — jami 24 → 75 ballik shkala"},
+                "short": "Eski mezon",
+                "about": "12 mezon, har biri faqat butun ball (2 / 1 / 0), jami 24 → 75 ballik shkala"},
 }
 DEFAULT_RUBRIC = "official"  # standart — UZBMB rasmiy jadvali (24 ball, 2 / 1,5 / 1 / 0,5); eskisini admin tanlashi mumkin
 # Natijalarda mezon nomi — ikkala mezondan (eski natijalar ham ko'rinadi); bir xil kalitda rasmiysi

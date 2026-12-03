@@ -224,13 +224,12 @@ html.dark .quick-action i { background: #20302a; }
 @keyframes spin { to { transform: rotate(360deg); } }
 /* «📏 Baholash mezoni» (sozlamalar → AI): ikki variant; bosilganda — «yangilanmoqda» animatsiyasi, so'ng ✓ */
 .rub-box { position: relative; overflow: hidden; }
-.rub-opt { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px;
+.rub-opt { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 13px 14px; border-radius: 14px;
   border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; transition: border-color .2s, background .2s, transform .15s; }
 .rub-opt:active { transform: scale(.98); }
 .rub-opt b { display: block; font-size: 15px; }
-.rub-opt small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 3px; line-height: 1.35; }
 .rub-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
-.rub-dot { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; transition: border-color .2s; }
+.rub-dot { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; transition: border-color .2s; }
 .rub-opt.on .rub-dot { border-color: var(--accent); }
 .rub-opt.on .rub-dot::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: pick .3s; }
 .rub-busy { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center;
@@ -3313,16 +3312,18 @@ const SETTINGS_TABS = {
 // «📏 Baholash mezoni»: ikki mezon — ustoz tanlaydi (o'z o'quvchilari essesi), admin — tanlamaganlar uchun standart
 const RUB_BUSY = `<span class="spin" aria-hidden="true"></span><b>Mezon yangilanmoqda…</b><div class="run"><i></i></div>`;
 function rubricNote(r) {
-  return (r.for_all ? "Siz tanlagan mezon o'zi tanlamagan hamma ustozga ishlaydi."
-    : r.own ? "O'quvchilaringiz essesi shu mezon bilan baholanadi." : "Hozir standart mezon ishlayapti — o'zingiz tanlasangiz, shunisi ishlaydi.")
-    + " Yangi esselar tanlangan mezon bilan tekshiriladi; oldin tekshirilganlari o'zgarmaydi.";
+  const o = r.options.find(x => x.key === r.chosen) || r.options[0];
+  const whom = r.for_all ? "Bu mezon o'zi tanlamagan barcha ustozlarga ishlaydi."
+    : r.own ? "Bu mezon faqat sizning o'quvchilaringiz essesiga ishlaydi." : "Hozircha standart mezon ishlayapti — o'zingiz tanlasangiz, shunisi ishlaydi.";
+  return `<b>✅ ${esc(o.short)}</b>: ${esc(o.about)}.<br>${whom} Oldin tekshirilgan esselar o'zgarmaydi.`;
 }
 function rubricCardHTML(r) {
   if (!r) return "";
   return `<div class="section-title"><h2>📏 Baholash mezoni</h2><span class="muted small">${r.for_all ? "hamma uchun standart" : "o'quvchilaringiz uchun"}</span></div>
     <div class="card rub-box" id="rub-box" style="gap:10px">
+      <b class="small">Esselar qaysi mezon bilan tekshirilsin? Birini tanlang:</b>
       ${r.options.map(o => `<button type="button" class="rub-opt ${o.key === r.chosen ? "on" : ""}" data-rub="${o.key}" aria-pressed="${o.key === r.chosen}">
-        <span class="rub-dot" aria-hidden="true"></span><span><b>${esc(o.name)}</b><small>${esc(o.about)}</small></span></button>`).join("")}
+        <span class="rub-dot" aria-hidden="true"></span><b>${esc(o.short)}</b></button>`).join("")}
       <span class="muted small" id="rub-note">${rubricNote(r)}</span>
       <div class="rub-busy" role="status" aria-live="polite" hidden>${RUB_BUSY}</div>
     </div>`;
@@ -3340,7 +3341,7 @@ function bindRubricCard() {
       const [fresh] = await Promise.all([api("/api/teacher/settings", { rubric: x.dataset.rub }), new Promise(ok => setTimeout(ok, 900))]);
       const r = fresh.rubric;
       box.querySelectorAll("[data-rub]").forEach(b => { const on = b.dataset.rub === r.chosen; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
-      document.getElementById("rub-note").textContent = rubricNote(r);
+      document.getElementById("rub-note").innerHTML = rubricNote(r);
       overlay.innerHTML = `<svg class="check" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44"/><path d="M30 52 L45 66 L71 37"/></svg><b>Mezon yangilandi</b>`;
       haptic("success");
       setTimeout(done, 1200);
