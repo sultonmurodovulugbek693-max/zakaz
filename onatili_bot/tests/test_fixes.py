@@ -2517,6 +2517,7 @@ class ScheduledMock(ServerBase):
         self.at(20, 30)
         err = (await self.get(f"/api/test/{test['code']}"))[1]
         self.assertEqual([o["price"] for o in err["mock_choice"]["options"]], [0, 0])
+        self.assertTrue(await webapp.essay_bought({**test, "opens_at": None, "price": 15000}, self.user))  # esse matnini yozadi
         self.assertEqual((await self.get("/api/bootstrap"))[1]["passes"][0]["until"], "2026-12-20 19:00")
 
         # Ustoz AI tasdiqlaganini bekor qiladi — kunlar qaytib olinadi, narx yana chiqadi
@@ -2678,6 +2679,45 @@ class ScheduledMock(ServerBase):
         db.set_setting("claude_balance", '{"usd": 10, "day": "2026-01-01"}')
         self.assertEqual((await self.get("/api/bootstrap"))[1]["claude"]["usd"], 9.0)
         self.assertEqual((await self.get("/api/bootstrap"))[1]["default_channel"], "@Til_va_adabiyot_Xalilov")
+
+    async def test_big_mock_takes_essay_score_not_text(self):
+        """45 talik mock: bepul bo'lsa tanlov so'ralmaydi, esse matni o'rniga bali kiritiladi va natijaga qo'shiladi;
+        esse tekshiruviga to'lagan begona — matn yozadi."""
+        await self.post("/api/teacher/settings", {"card": "8600123456789012", "holder": "Ustoz Aliyev"})
+        day = {"date": "2026-11-20", "opens": "20:00", "entry": "22:00", "closes": "23:00", "public": True}
+        _, r = await self.create("online", fmt="milliy")
+        free = db.get_test(r["id"])
+        await self.post(f"/api/teacher/test/{free['id']}/schedule", day)
+        _, r = await self.create("online", fmt="milliy")
+        paid = db.get_test(r["id"])
+        await self.post(f"/api/teacher/test/{paid['id']}/schedule", {**day, "price_ai": 15000, "price_teacher": 10000})
+        self.at(20, 30)
+
+        self.as_user(OTHER)
+        status, info = await self.get(f"/api/test/{free['code']}")
+        self.assertEqual((status, info["essay_text"]), (200, False), info)
+        body = {"name": "Begona Bola", "answers": {}}
+        for bad in (20, 76, "abc", "nan", "inf"):
+            status, _ = await self.post(f"/api/test/{free['code']}/submit", {**body, "essay_score75": bad})
+            self.assertEqual(status, 400, bad)
+        self.assertIsNone(db.find_attempt(free["id"], OTHER))  # xato ball — javob ham saqlanmaydi, tuzatib yuboradi
+        status, res = await self.post(f"/api/test/{free['code']}/submit", {**body, "essay_score75": "65"})
+        self.assertEqual(status, 200, res)
+        self.assertEqual((db.get_attempt(res["attempt_id"])["essay"], db.get_essay(res["attempt_id"])["status"]), (19, "self"))
+        self.assertEqual(db.unrated_teacher_essays(free["id"]), 0)  # natija ustozni kutmaydi
+
+        self.as_user(STUDENT)  # balsiz yakunlasa ham bo'ladi — keyin kiritadi
+        status, res = await self.post(f"/api/test/{free['code']}/submit", {**body, "essay_score75": ""})
+        self.assertEqual((status, db.get_essay(res["attempt_id"])["status"]), (200, "none"))
+        self.assertTrue((await self.get(f"/api/my-essay/{res['attempt_id']}"))[1]["can_self"])
+
+        self.assertEqual((await self.get(f"/api/test/{paid['code']}"))[0], 402)  # pullik: begonaga tanlov bor
+        await self.post(f"/api/test/{paid['code']}/mock-choice", {"choice": "none"})
+        self.assertFalse((await self.get(f"/api/test/{paid['code']}"))[1]["essay_text"])
+        self.as_user(OTHER)
+        await self.post(f"/api/test/{paid['code']}/mock-choice", {"choice": "teacher"})
+        db.decide_essay_payment(db.essay_payment_of(paid["id"], OTHER)["id"], "paid", ("open",))
+        self.assertTrue((await self.get(f"/api/test/{paid['code']}"))[1]["essay_text"])
 
     async def test_paying_student_not_locked_out_after_entry(self):
         """Kirish vaqtida to'lovni boshlagan o'quvchi — chek tekshirilguncha kirish vaqti o'tsa ham mockka kiradi.

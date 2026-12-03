@@ -1683,6 +1683,9 @@ VIEWS.answer = async ({ code }) => {
   let draft = {}; try { draft = JSON.parse(store(draftKey) || "{}"); } catch (e) {}
   const answers = draft.answers || {}, written = draft.written || {};
   let variant = draft.variant || (t.variants.length === 1 ? t.variants[0] : null);
+  // Katta mock (45 savol): esse matni yozilmaydi — faqat bali kiritiladi (tekshiruvga to'lagan o'quvchidan tashqari)
+  const scoreOnly = t.fmt === "milliy" && !t.essay_text;
+  const submitLabel = t.fmt === "esse" ? "Esseni yuborish" : t.fmt === "milliy" ? "Yakunlash" : "Javoblarni yuborish";
   $app.innerHTML = `<div class="view">
     <div class="hero"><span class="brand"><i>I</i>Kod ${t.code}</span><h1>${esc(t.title)}</h1><span class="muted small">${esc(t.format)}</span></div>
     ${t.schedule ? mockRunHTML(t) : ""}
@@ -1695,21 +1698,26 @@ VIEWS.answer = async ({ code }) => {
     ${bubbleSheet(t.items, answers)}`}
     ${texts.length ? `<div class="section-title"><h2>Yozma javoblar</h2><span class="muted small">${texts[0].label}–${texts[texts.length - 1].label}</span></div>
       <div class="card">${texts.map(i => `<div class="textq"><b>${i.label}</b><input class="input wq" data-q="${i.label}" value="${esc(written[i.label] || "")}" placeholder="Javob" autocomplete="off"></div>`).join("")}</div>` : ""}
-    ${t.fmt !== "oddiy" && t.essay_open === false ? `<div class="section-title"><h2>${t.fmt === "esse" ? "✍️ Esse" : "45. Esse"}</h2><span class="muted small">yopiq</span></div>
-      <div class="card"><span class="small">🔒 Bu testda esse bo'limi yopiq — ustozingizda tarif yo'q. Test savollarini yechib, javoblarni yuboravering.</span></div>` : ""}
+    ${t.fmt === "esse" && t.essay_open === false ? `<div class="section-title"><h2>✍️ Esse</h2><span class="muted small">yopiq</span></div>
+      <div class="card"><span class="small">🔒 Bu testda esse bo'limi yopiq — ustozingizda tarif yo'q.</span></div>` : ""}
     ${t.fmt !== "oddiy" && t.essay_open !== false && t.essay_pay ? `<div class="section-title"><h2>${t.fmt === "esse" ? "✍️ Esse" : "45. Esse"}</h2><span class="muted small">to'lovdan keyin</span></div>
       ${t.essay_topic ? `<div class="card"><div class="topic">${esc(t.essay_topic)}</div></div>` : ""}${essayPayHTML(t.essay_pay)}` : ""}
-    ${t.fmt !== "oddiy" && t.essay_open !== false && !t.essay_pay ? `<div class="section-title"><h2>${t.fmt === "esse" ? "✍️ Esse" : "45. Esse"}</h2><span class="muted small">${t.fmt !== "esse" ? "ball qo'lda kiritiladi" : t.ai && !t.essay_warning ? "AI tekshiradi" : "ekspert baholaydi"}</span></div>
+    ${scoreOnly ? `<div class="section-title"><h2>45. Esse</h2><span class="muted small">75 ballik</span></div>
+      <div class="card">${t.essay_topic && !t.essay_pay ? `<div class="topic">${esc(t.essay_topic)}</div>` : ""}
+        <div class="field"><label for="essay-75">Esse balini kiriting</label>
+          <input class="input" id="essay-75" inputmode="numeric" maxlength="2" placeholder="Ball kiriting" autocomplete="off" value="${esc(draft.score75 || "")}"></div>
+        <span class="muted small">Ball hali yo'q bo'lsa — bo'sh qoldiring, natija e'lon qilinguncha kiritasiz.</span></div>` : ""}
+    ${t.fmt !== "oddiy" && !scoreOnly && t.essay_open !== false && !t.essay_pay ? `<div class="section-title"><h2>${t.fmt === "esse" ? "✍️ Esse" : "45. Esse"}</h2><span class="muted small">${t.fmt !== "esse" ? "ustoz baholaydi" : t.ai && !t.essay_warning ? "AI tekshiradi" : "ekspert baholaydi"}</span></div>
       ${t.essay_warning ? `<div class="card" style="border:1.5px solid var(--warn)"><span class="small">⚠️ ${esc(t.essay_warning)}</span></div>` : ""}
-      ${t.wallet ? `<div class="card"><span class="small">💳 Kreditingiz: <b>${t.wallet.balance} ta</b> — esse bilan yuborsangiz 1 kredit yechiladi (chek kerak emas).</span></div>` : ""}
+      ${t.wallet && t.fmt === "esse" ? `<div class="card"><span class="small">💳 Kreditingiz: <b>${t.wallet.balance} ta</b> — esse bilan yuborsangiz 1 kredit yechiladi (chek kerak emas).</span></div>` : ""}
       <div class="card">${t.essay_topic ? `<div class="topic">${esc(t.essay_topic)}</div>` : ""}
         <textarea class="input" id="essay" rows="9" placeholder="Kirish (2–3 jumla) · asosiy qism (kamida 3 xatboshi) · xulosa (2–3 jumla)">${esc(draft.essay || "")}</textarea>
         <div class="counter" id="essay-count"></div></div>
       ${(t.readers || []).length ? essayScanHTML(t.readers, store("essay-reader")) : ""}` : ""}
-    <div class="sticky-bottom"><div><button class="btn block" id="submit">${t.fmt === "esse" ? "Esseni yuborish" : "Javoblarni yuborish"}</button></div></div>
+    <div class="sticky-bottom"><div><button class="btn block" id="submit">${submitLabel}</button></div></div>
   </div>`;
-  const nameEl = document.getElementById("name"), essayEl = document.getElementById("essay");
-  function save() { store(draftKey, JSON.stringify({ answers, written, variant, name: nameEl.value, essay: essayEl ? essayEl.value : "" })); }
+  const nameEl = document.getElementById("name"), essayEl = document.getElementById("essay"), scoreEl = document.getElementById("essay-75");
+  function save() { store(draftKey, JSON.stringify({ answers, written, variant, name: nameEl.value, essay: essayEl ? essayEl.value : draft.essay || "", score75: scoreEl ? scoreEl.value : "" })); }
   function progress() {
     const n = Object.keys(answers).length, w = Object.values(written).filter(x => x && x.trim()).length;
     const bar = document.getElementById("prog");  // esse mockida test savollari yo'q — chiziq ham yo'q
@@ -1727,8 +1735,8 @@ VIEWS.answer = async ({ code }) => {
   function ping() {
     if (sent || !$app.contains(thisView)) { clearInterval(S.pingTimer); return; }
     lastPing = Date.now(); pingWait = null;
-    const answered = Object.keys(answers).length + Object.values(written).filter(x => x && x.trim()).length + (essayEl && essayEl.value.trim() ? 1 : 0);
-    api(`/api/test/${t.code}/ping`, { name: nameEl.value, answered, total: choices.length + texts.length + (essayEl ? 1 : 0) }).catch(() => {});
+    const answered = Object.keys(answers).length + Object.values(written).filter(x => x && x.trim()).length + ((essayEl || scoreEl || { value: "" }).value.trim() ? 1 : 0);
+    api(`/api/test/${t.code}/ping`, { name: nameEl.value, answered, total: choices.length + texts.length + (essayEl || scoreEl ? 1 : 0) }).catch(() => {});
   }
   function pingSoon() { if (!pingWait) pingWait = setTimeout(ping, Math.max(0, 5000 - (Date.now() - lastPing))); }
   S.pingTimer = setInterval(ping, 20000);
@@ -1736,6 +1744,7 @@ VIEWS.answer = async ({ code }) => {
   document.querySelectorAll(".wq").forEach(x => x.oninput = () => { written[x.dataset.q] = x.value; progress(); });
   document.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { variant = x.dataset.v; document.querySelectorAll("[data-v]").forEach(y => y.classList.toggle("on", y === x)); haptic("select"); save(); });
   nameEl.oninput = save; if (essayEl) essayEl.oninput = progress;
+  if (scoreEl) scoreEl.oninput = () => { scoreEl.value = scoreEl.value.replace(/\D/g, "").slice(0, 2); progress(); };
   progress();
   if (t.essay_pay) bindEssayPay(t.code, t.essay_pay, () => { save(); rerender(); });
   if (essayEl && (t.readers || []).length) bindEssayScan(t.code, essayEl, () => { progress(); },
@@ -1751,20 +1760,24 @@ VIEWS.answer = async ({ code }) => {
     const essay = essayEl ? essayEl.value.trim() : "";
     if (essay && essay.length < 200 && !auto) { toast("Esse juda qisqa — to'liq yozing yoki bo'sh qoldiring"); haptic("error"); return; }
     if (t.fmt === "esse" && !essay) { toast("Esseni yozing"); haptic("error"); return essayEl && essayEl.focus(); }
-    const warn = [missing ? `${missing} ta savol belgilanmagan` : "", t.fmt === "milliy" && t.essay_open !== false && !essay ? (t.essay_pay ? "esse to'lanmagan — essesiz yuboriladi" : "esse yozilmagan") : ""].filter(Boolean).join(", ");
-    const ask = t.fmt === "esse" ? "Esseni yuborasizmi?" : "Javoblarni yuborasizmi?";
+    let score75 = scoreEl ? scoreEl.value.trim() : "";
+    if (score75 && !(+score75 === 0 || (+score75 >= 28 && +score75 <= 75))) {
+      if (auto) score75 = ""; else { toast("Esse bali: 0 yoki 28–75 oralig'ida"); haptic("error"); return scoreEl.focus(); }
+    }
+    const warn = [missing ? `${missing} ta savol belgilanmagan` : "", scoreOnly ? (score75 ? "" : "esse bali kiritilmagan") : t.fmt === "milliy" && !essay ? "esse yozilmagan" : ""].filter(Boolean).join(", ");
+    const ask = t.fmt === "esse" ? "Esseni yuborasizmi?" : t.fmt === "milliy" ? "Testni yakunlaysizmi?" : "Javoblarni yuborasizmi?";
     if (auto) toast("⏰ Vaqt tugadi — javoblaringiz yuborilmoqda");
-    if (!auto && !(await confirmBox(`${ask}${warn ? "\n\n⚠️ " + warn : ""}\n\nYuborgandan keyin o'zgartirib bo'lmaydi.`))) return;
+    if (!auto && !(await confirmBox(`${ask}${warn ? "\n\n⚠️ " + warn : ""}\n\n${scoreOnly ? "Javoblarni keyin o'zgartirib bo'lmaydi." : "Yuborgandan keyin o'zgartirib bo'lmaydi."}`))) return;
     const btn = document.getElementById("submit"); btn.disabled = true; btn.textContent = "Yuborilmoqda…";
     try {
-      const res = await api(`/api/test/${t.code}/submit`, { variant, name, answers: { ...answers, ...written }, essay: auto && essay.length < 200 ? "" : essay });
+      const res = await api(`/api/test/${t.code}/submit`, { variant, name, answers: { ...answers, ...written }, essay: auto && essay.length < 200 ? "" : essay, essay_score75: score75 });
       sent = true; clearInterval(S.pingTimer); clearTimeout(pingWait);
       store(draftKey, "{}"); S.boot = null; haptic("success");
       done({ title: t.title, attemptId: t.fmt === "oddiy" ? null : res.attempt_id });
     } catch (e) {
       if (e.data && e.data.channels) { toast(e.message); haptic("error"); return testGate(t.code, e.data.channels); }  // javoblar qoralamada saqlangan
       if (e.data && e.data.essay_pay) { toast(e.message); haptic("error"); save(); return rerender(); }
-      toast(e.message); haptic("error"); btn.disabled = false; btn.textContent = t.fmt === "esse" ? "Esseni yuborish" : "Javoblarni yuborish";
+      toast(e.message); haptic("error"); btn.disabled = false; btn.textContent = submitLabel;
     }
   };
   document.getElementById("submit").onclick = () => submitNow(false);
@@ -1868,7 +1881,7 @@ function selfEssay(box, attemptId, e) {
   box.innerHTML = `<div class="card"><b>📝 Esse bali</b>
     <span class="muted small">${has ? `Kiritgan balingiz: <b>${num(e.score_75)}</b> / 75 — test bilan birga umumiy (Rasch) natijangizga qo'shiladi.`
       : "Esseni ustoz yoki ekspert tekshirgan bo'lsa, balini shu yerga kiriting (75 ballik) — umumiy (Rasch) natijangizga qo'shiladi."}</span>
-    ${e.can_self ? `<div class="row" style="gap:8px"><input class="input" id="self-75" inputmode="numeric" maxlength="2" placeholder="0 yoki 28–75" value="${has ? num(e.score_75) : ""}" style="flex:1">
+    ${e.can_self ? `<div class="row" style="gap:8px"><input class="input" id="self-75" inputmode="numeric" maxlength="2" placeholder="Ball kiriting" value="${has ? num(e.score_75) : ""}" style="flex:1">
       <button type="button" class="btn" id="self-save">${has ? "O'zgartirish" : "Saqlash"}</button></div>
     <span class="muted small">Natija e'lon qilinguncha o'zgartirsa bo'ladi.</span>` : ""}</div>`;
   const btn = box.querySelector("#self-save"); if (!btn) return;
@@ -2164,7 +2177,7 @@ function mockSetupHTML(m, withFiles = true) {
       <div class="row" style="gap:8px">
         <div class="field" style="flex:1"><label for="mk-pai">🤖 AI tekshirsa (so'm)</label><input class="input" id="mk-pai" inputmode="numeric" value="${esc(m.priceAi)}" placeholder="0 — bepul"></div>
         <div class="field" style="flex:1"><label for="mk-pteacher">👩‍🏫 Ustoz tekshirsa (so'm)</label><input class="input" id="mk-pteacher" inputmode="numeric" value="${esc(m.priceTeacher)}" placeholder="0 — bepul"></div></div>`
-      : m.paid === false ? `<span class="muted small">🎁 Hamma uchun bepul — esse AI'da tekshiriladi (kreditingizdan).</span>` : ""}
+      : m.paid === false ? `<span class="muted small">🎁 Hamma uchun bepul. Esse mockida esseni AI tekshiradi (kreditingizdan), 45 talik mockda esse bali qo'lda kiritiladi.</span>` : ""}
       ${withFiles ? `<div class="field"><label for="mk-files">📎 Savollar — PDF va/yoki rasmlar</label>
         <input class="input" id="mk-files" type="file" accept="application/pdf,image/*" multiple>
         <span class="muted small" id="mk-files-list">${files.length ? files.map(f => "• " + esc(f.name)).join("<br>") : "Mock ochilganda ko'rinadi. Keyin ham qo'shsa bo'ladi."}</span></div>` : ""}` : ""}
@@ -2469,7 +2482,7 @@ function mockChoicePage(code, data) {
       <button type="button" class="btn ghost block" id="mc-check">🔄 Tekshirish</button></div>` : `
     <div class="list">${ch.options.map(o => `<button type="button" class="item ${ch.chosen === o.key ? "on" : ""}" data-mc="${o.key}">
       <span class="ico">${o.key === "ai" ? "🤖" : o.key === "none" ? "📝" : "👩‍🏫"}</span>
-      <span><b>${esc(o.title)}</b><small>${o.key === "ai" ? "AI imtihondagidek 75 ballik shkalada tekshiradi — natija tez chiqadi" : o.key === "none" ? "Test savollarini bepul yechasiz, 45-esse bo'lmaydi (keyin qo'shib bo'lmaydi)" : "Ustoz o'zi o'qib baholaydi — natija ustoz tekshirgach chiqadi"}</small></span>
+      <span><b>${esc(o.title)}</b><small>${o.key === "ai" ? "AI imtihondagidek 75 ballik shkalada tekshiradi — natija tez chiqadi" : o.key === "none" ? "Test savollarini bepul yechasiz, esse tekshirilmaydi — balini o'zingiz kiritasiz" : "Ustoz o'zi o'qib baholaydi — natija ustoz tekshirgach chiqadi"}</small></span>
       <span class="pill-tag ${o.price ? "wait" : "done"}">${o.price ? `${sum(o.price)} so'm${o.credits ? ` · ${o.credits} kr` : ""}` : "Bepul"}</span></button>`).join("")}</div>
     ${ch.balance ? `<div class="card small"><span>💳 Sizda <b>${ch.balance} kredit</b> bor — pullik variantni tanlasangiz, kreditdan yechishni so'raymiz.</span></div>` : ""}
     ${ch.status === "rejected" ? `<div class="card small" style="border:1.5px solid var(--bad)">❌ Chek tasdiqlanmadi${ch.note ? `: ${esc(ch.note)}` : ""}. Qayta tanlab, to'g'ri chekni yuboring.</div>` : ""}

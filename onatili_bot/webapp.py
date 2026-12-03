@@ -334,6 +334,8 @@ async def test_info(request: web.Request) -> web.Response:
         "variants": list(keys), "closed": bool(test["closed"]), "theme": test.get("theme") or "classic",
         "essay_topic": test.get("essay_topic"), "submitted": previous["id"] if previous else None,
         "last_name": await run(db.last_name_used, user["id"]), "ai": essay_ai.essay_enabled(),
+        # Katta mock (45 savol): esse matni o'rniga bali kiritiladi; matn maydoni — faqat tekshiruvga to'laganda
+        "essay_text": test["fmt"] == "esse" or (essay_on and not previous and await essay_bought(test, user)),
         "essay_open": essay_on,  # yo'q — ustozda tarif yo'q: test essesiz yechiladi
         "essay_pay": None if previous or not essay_on else await essay_pay_info(test, user),
         "essay_warning": None if previous or not essay_on else await essay_warning(test, user),
@@ -558,6 +560,24 @@ async def paid_for_essay(test: dict, student_id: int) -> bool:
     return await run(db.wallet_balance, test["owner_id"], student_id) > 0
 
 
+async def essay_bought(test: dict, user: dict) -> bool:
+    """Katta mockda (milliy) o'quvchi esse tekshiruvini sotib olganmi — unda esse matnini yozadi, qolganlar faqat ball
+    kiritadi. Pullik vaqtli mockda bepul «ustoz tekshiradi»ni tanlagan ham; vaqtsiz pullik mockda krediti bor begona ham."""
+    pay = await run(db.essay_payment_of, test["id"], user["id"])
+    if pay and pay["status"] == "paid" and pay.get("choice") != "none" \
+            and (int(pay.get("amount") or 0) > 0 or (test.get("opens_at") and mock_paid(test))):
+        return True
+    if test.get("opens_at") or not test.get("price"):
+        return False
+    if await pass_active(test["owner_id"], user["id"]):  # «💎 Tarif» olgan — pullik mock essesi ham ichida
+        return True
+    return await is_outsider(test, user["id"]) and await run(db.wallet_balance, test["owner_id"], user["id"]) > 0
+
+
+def mock_paid(test: dict) -> bool:
+    return bool(mock_price(test, "ai") or mock_price(test, "teacher"))
+
+
 async def essay_allowed(test: dict, student_id: int) -> bool:
     """Shu o'quvchi shu testda esse yoza oladimi: milliy, ustozda tarif bor (yoki o'quvchi esse uchun to'lagan /
     krediti bor) va «Bugungi mock»da «Essesiz» tanlanmagan."""
@@ -597,6 +617,9 @@ async def mock_choice_info(test: dict, user: dict) -> dict | None:
     prices = {"ai": mock_price(test, "ai"), "teacher": mock_price(test, "teacher")} \
         if outsider and not first_free else {"ai": 0, "teacher": 0}
     prices["none"] = 0
+    if test["fmt"] == "milliy" and not pay and not (prices["ai"] or prices["teacher"]) \
+            and not (mock_paid(test) and await pass_active(test["owner_id"], user["id"])):
+        return None  # bepul katta mock: esse bali qo'lda kiritiladi — tanlov so'ralmaydi (💎 tarif olganda tanlov qoladi)
     keys = ["ai", "teacher"] if essay_ai.essay_enabled() else ["teacher"]
     if test["fmt"] == "milliy" and any(prices[k] for k in keys):
         keys.append("none")  # to'lamasa ham testni yechadi — faqat esse yo'q
@@ -2054,6 +2077,14 @@ def clean_answers(test: dict, raw: dict) -> dict:
     return answers
 
 
+def parse_self_score(raw) -> float:
+    """O'quvchi kiritgan esse bali: 75 ballik (0 yoki 28–75) → 24 ballik mezon."""
+    try:
+        return essay_from_75(float(str(raw).replace(",", ".")))
+    except (ValueError, OverflowError):
+        raise ApiError(400, "Esse bali: 0 yoki 28–75 oralig'idagi butun son")
+
+
 async def submit(request: web.Request) -> web.Response:
     user = await auth(request)
     payload = await body(request)
@@ -2092,11 +2123,17 @@ async def submit(request: web.Request) -> web.Response:
         pay = await essay_pay_info(test, user)
         if pay:  # begona o'quvchi: esse — to'lovdan keyin (test o'zi bepul)
             raise ApiError(402, "Esseni yuborishdan oldin esse tekshiruvini to'lang — yoki essesiz yuboring", essay_pay=pay)
+    self_score = None  # katta onlayn mock: o'quvchi kiritgan esse bali (75 ballik); keyin ham kiritsa bo'ladi
+    raw_score = str(payload.get("essay_score75") if payload.get("essay_score75") is not None else "").strip()
+    if raw_score and test["fmt"] == "milliy" and not essay:
+        self_score = parse_self_score(raw_score)
     await run(db.remember_user, user["id"], user["name"], user["username"])
     await run(db.set_last_name_used, user["id"], name)
     attempt = await HOOKS["record_attempt"](test, user["id"], name, variant, answers, essay[:12000] or None, [], 0.0)
     if attempt is None:
         raise ApiError(409, "Siz bu testga javob yuborgansiz")
+    if self_score is not None:
+        await run(db.set_self_essay, attempt["id"], self_score)
     if essay and "wake_ai" in HOOKS:
         HOOKS["wake_ai"]()  # o'quvchi essesi — navbat kutmasdan tekshiriladi
     return ok({"ok": True, "attempt_id": attempt["id"], "essay": bool(essay)})
@@ -2143,10 +2180,7 @@ async def my_essay_self(request: web.Request) -> web.Response:
     essay = await run(db.get_essay, attempt["id"])
     if essay and essay["status"] not in ("none", "self"):
         raise ApiError(409, "Essengiz AI yoki o'qituvchida tekshirilyapti")
-    try:
-        score = essay_from_75(float(str((await body(request)).get("score75")).replace(",", ".")))
-    except ValueError:
-        raise ApiError(400, "Ball: 0 yoki 28–75 oralig'idagi butun son")
+    score = parse_self_score((await body(request)).get("score75"))
     await run(db.set_self_essay, attempt["id"], score)
     return ok({"ok": True, "status": "self", "can_self": True, "score_75": essay_to_75(score)})
 

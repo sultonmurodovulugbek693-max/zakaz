@@ -117,7 +117,10 @@ to'ldiradi, o'qituvchi titullarni telefon kamerasida skanerlaydi. Natijalar DTM 
   o'zi oshadi. Darhol Google Cloud → Billing → «Budgets & alerts»da oylik byudjet va ogohlantirish qo'ying (masalan 5 $).
   Narxni hisobotda ko'rish uchun Render'ga `GEMINI_PRICE_IN` / `GEMINI_PRICE_OUT` (USD, 1 mln token — Google narx
   sahifasidagi modelingiz narxi) yozing.
-- **Qog'ozdagi esse rasmi → matn (onlayn mock)**: «45. Esse» ostida «📷 Qog'ozga yozdingizmi?» — o'quvchi qaysi AI
+- **45 talik onlayn mockda esse matni yozilmaydi**: 44-savoldan keyin o'quvchi esse balini kiritadi (0 yoki 28–75) va
+  «Yakunlash»ni bosadi; bo'sh qoldirsa — natija e'lon qilinguncha kiritadi. Bepul mockda «esseni kim tekshiradi»
+  so'ralmaydi. Esse matni maydoni (va quyidagi rasm → matn) faqat esse tekshiruvini sotib olgan begonaga va esse mockida.
+- **Qog'ozdagi esse rasmi → matn (onlayn mock)**: esse maydoni ostida «📷 Qog'ozga yozdingizmi?» — o'quvchi qaysi AI
   o'qishini tanlaydi (🆓 Gemini — bepul, 💎 Claude `PAID_MODEL` — aniqroq; faqat ulanganlari ko'rinadi), keyin rasmni
   ilovada yuklaydi (1–4 bet) yoki «🤖 Botga yuboraman» — sahifalarni botga yuborib «✅ Tayyor» bosadi, bot matnni chatga
   yozadi, ilovada «⬇️ Botdan olish». Matn esse maydoniga tushadi, qaysi model o'qigani ko'rsatiladi; o'quvchi xatolarni
