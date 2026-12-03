@@ -2231,14 +2231,18 @@ async function saveMock(testId, m) {
 // Claude hisobi: admin kiritgan balans − sarf → taxminan nechta esse tekshira oladi
 function claudeCardHTML(c, editable) {
   if (!c && !editable) return "";
-  const low = c && c.essays_left < 100;
-  return `<div class="card claude-card ${low ? "low" : ""}"><div class="row between"><b>🤖 Claude</b>${c ? `<span class="pill-tag ${low ? "wait" : "done"}">$${num(c.usd)} qoldi</span>` : ""}</div>
+  const low = c && c.essays_left < 100, usd = n => "$" + Number(n || 0).toFixed(2);
+  const line = (name, value) => `<div class="row between small"><span class="muted">${name}</span><b style="white-space:nowrap">${value}</b></div>`;
+  return `<div class="card claude-card ${low ? "low" : ""}"><div class="row between"><b>🤖 Claude</b>${c ? `<span class="pill-tag ${low ? "wait" : "done"}">≈ ${usd(c.usd)} qoldi</span>` : ""}</div>
     ${c ? `<div class="cl-big"><b>≈ ${sum(c.essays_left)}</b><span>ta esse tekshira oladi</span></div>
-      <span class="muted small">${c.model ? `${esc(c.model)} · ` : ""}1 esse ≈ $${c.per_essay}${c.estimated ? " (taxmin — tekshiruvlar boshlangach aniq hisoblanadi)" : ""} · ${c.since} dan beri ${sum(c.checked)} ta tekshirildi (balans $${num(c.set_usd)})${low ? " · ⚠️ balansni to'ldiring" : ""}</span>`
-      : `<span class="muted small">Anthropic (console.anthropic.com) hisobingizdagi balansni kiriting — bot sarfni hisoblab, yana nechta esse tekshira olishini ko'rsatadi.</span>`}
-    ${editable ? `<div class="row" style="gap:8px"><input class="input" id="cl-usd" inputmode="decimal" placeholder="Balans, $ (masalan 20)" style="flex:1" autocomplete="off">
+      ${editable ? line(`Balans · ${c.since}`, usd(c.set_usd))
+        + line(`AI sarfi · ${sum(c.checked)} ta esse`, "− " + usd(c.spent)) : ""}
+      ${line(`1 ta esse · ${esc(c.model)}${c.estimated ? " (taxmin)" : ""}`, "≈ $" + c.per_essay)}
+      ${low ? `<span class="muted small">⚠️ Balansni to'ldiring</span>` : ""}`
+      : `<span class="muted small">Claude Console'dagi balansni kiriting — nechta essega yetishi chiqadi.</span>`}
+    ${editable ? `<div class="row" style="gap:8px"><input class="input" id="cl-usd" inputmode="decimal" placeholder="Masalan: 4.81" style="flex:1;min-width:0" autocomplete="off">
       <button type="button" class="btn ghost" id="cl-save">Saqlash</button></div>
-      <span class="muted small">Balansni to'ldirganingizda yangi summani kiriting — hisob shu kundan qayta boshlanadi.</span>` : ""}</div>`;
+      <span class="muted small">Farq qilsa — Claude Console'dagi balansni yozing.</span>` : ""}</div>`;
 }
 function bindClaudeCard() {
   const save = document.getElementById("cl-save"); if (!save) return;
@@ -3356,17 +3360,30 @@ async function loadAiModels(data) {
     <div class="card" style="display:grid;gap:14px">${data.tasks.map(t => `<div style="display:grid;gap:6px">
       <b class="small">${esc(t.title)}</b>
       <div class="chips">${t.options.map(o => `<button type="button" class="chip ${o.key === t.chosen ? "on" : ""}" data-ai-task="${t.key}" data-ai-choice="${o.key}" ${o.locked ? "disabled" : ""}>${o.locked ? "🔒 " : ""}${esc(o.name)}</button>`).join("")}</div>
-      <span class="muted small">Hozir ishlayapti: ${esc(t.working)}</span></div>`).join("")}</div>`;
-  box.querySelectorAll("[data-rubric]").forEach(x => x.onclick = async () => {
-    haptic("select");
-    try { const fresh = await api("/api/admin/ai", { rubric: x.dataset.rubric }); toast("✅ Mezon saqlandi"); loadAiModels(fresh); }
-    catch (e) { toast(e.message); haptic("error"); }
-  });
+      <span class="muted small">Hozir ishlayapti: ${esc(t.working)}</span></div>`).join("")}</div>
+    ${data.claude_log ? claudeLogHTML(data.claude_log) : ""}`;
   box.querySelectorAll("[data-ai-choice]").forEach(x => x.onclick = async () => {
     haptic("select");
     try { const fresh = await api("/api/admin/ai", { task: x.dataset.aiTask, choice: x.dataset.aiChoice }); toast("✅ Saqlandi"); loadAiModels(fresh); }
     catch (e) { toast(e.message); haptic("error"); }
   });
+}
+// «🧾 Claude tarixi» (faqat ADMIN_IDS): qaysi ustozning qaysi o'quvchisi essesi Claude'da qachon tekshirilgan, ball va narx
+function claudeLogHTML(log) {
+  const usd = v => "$" + (+v || 0).toFixed(+v >= 1 ? 2 : 4);
+  const essays = log.essays || [], days = log.days || [];
+  return `<div class="section-title"><h2>🧾 Claude tarixi</h2><span class="muted small">jami ${usd(log.total)}</span></div>
+    <div class="card" style="display:grid;gap:0">
+      ${essays.length ? essays.map((e, i) => `<div style="display:grid;gap:2px;padding:8px 0;${i ? "border-top:1px solid var(--line)" : ""}">
+        <div class="row between small"><b>${esc(e.at)}</b><span>${e.score_75 != null ? `<b>${num(e.score_75)}</b>/75` : "❗️ baholanmadi"} · ${usd(e.cost)}</span></div>
+        <span class="muted small">Ustoz: ${esc(e.teacher)}${e.teacher_username ? ` (@${esc(e.teacher_username)})` : ""}</span>
+        <span class="muted small">O'quvchi: ${esc(e.student)}${e.student_username ? ` (@${esc(e.student_username)})` : ""} · ${e.src === "mock" ? "mock essesi" : "mashq essesi"}</span>
+      </div>`).join("") : `<span class="muted small">Claude hali birorta esse tekshirmagan.</span>`}
+    </div>
+    ${days.length ? `<div class="section-title"><h2>📅 Kunlik sarf</h2><span class="muted small">barcha Claude ishlari</span></div>
+    <div class="card" style="display:grid;gap:6px">${days.map(d => `<div class="row between small"><span>${esc(d.day)}</span>
+      <span>${d.calls} ta so'rov${d.failures ? ` · ❗️${d.failures}` : ""} · <b>${usd(d.cost)}</b></span></div>`).join("")}
+      <span class="muted small">Kunlar server soati (UTC) bo'yicha; esselar vaqti — Toshkent.</span></div>` : ""}`;
 }
 function guideHTML(rows) {
   return `<div class="card" style="border:1.5px solid var(--line)"><b class="small">Bu bo'limda</b>
@@ -3389,10 +3406,10 @@ VIEWS.settings = async ({ tab } = {}) => {
                    [!!s.public, "🌐 Ommaviy tekshiruv", "yoqilsa, «✍️ Esse» bo'limida hamma o'quvchi sizni ko'radi"]];
     const setup = !free ? "" : steps.every(x => x[0])
       ? `<div class="card" style="border:1.5px solid var(--good)"><b class="small">✅ O'quvchilar sizdan esse tekshiruvi sotib ola oladi</b>
-          <span class="muted small">«✍️ Esse» bo'limida hamma o'quvchi sizni ko'radi: ${s.free} ta esse bepul, keyin kredit — pul kartangizga tushadi.</span></div>`
+          <span class="muted small">«✍️ Esse» bo'limida hamma o'quvchi sizni ko'radi. Begonalar kredit sotib oladi — pul kartangizga tushadi; kod bergan o'quvchilaringizga bepul.</span></div>`
       : `<div class="card" style="border:1.5px solid var(--warn);display:grid;gap:8px">
           <b>📣 O'quvchilar sizdan kredit sotib olishi uchun narx kiriting</b>
-          <span class="muted small">Har qanday o'quvchi «✍️ Esse» bo'limida ${s.free} ta esseni bepul tekshirtiradi, keyin sizdan kredit sotib oladi — pul kartangizga tushadi.</span>
+          <span class="muted small">Begona o'quvchi «✍️ Esse» bo'limida sizdan kredit sotib olib tekshirtiradi — pul kartangizga tushadi. Kod bergan o'quvchilaringizga bepul.</span>
           ${steps.map(([done, name, text]) => `<span class="small">${done ? "✅" : "⬜️"} <b>${name}</b> — ${text}</span>`).join("")}
           <button type="button" class="btn block" id="st-setup">${s.card && (s.packs || []).length ? "🌐 Ommaviy tekshiruvni ochish" : "💰 Narxni kiritish"}</button></div>`;
     $app.innerHTML = `<div class="view">
@@ -3435,11 +3452,12 @@ VIEWS.settings = async ({ tab } = {}) => {
       ["📷 Esse rasmini o'qish", "o'quvchi tanlaydi: Gemini (bepul) yoki Claude (aniqroq) — qo'lyozmani matnga aylantiradi."],
       free && ["💰 Claude balansi", "Anthropic hisobingizdagi dollarni yozing — ilova yana nechta esse tekshirish mumkinligini hisoblaydi."],
       owner && ["⚙️ Model tanlash", "pastda har ish uchun model tanlanadi (botda ham: /ai_sozlama). Claude Haiku — arzon, Sonnet — aniqroq. Sarf hisoboti — botda /ai."],
+      owner && ["🧾 Claude tarixi", "eng pastda: Claude tekshirgan har bir esse — qaysi ustozning qaysi o'quvchisi, qachon, ball va narx; kunlik sarf. Faqat adminga ko'rinadi."],
     ]),
     public: guideHTML([
-      ["🌐 Ommaviy esse havolasi", `havolani kanal yoki guruhga tashlaysiz: kirgan begona ${s.free} ta esseni bepul tekshirtiradi, keyin sizdan kredit oladi. «✍️ Esse» bo'limida ham ko'rinadi.`],
+      ["🌐 Ommaviy esse havolasi", `havolani kanal yoki guruhga tashlaysiz: kirgan begona sizdan kredit olib esse tekshirtiradi (bepul esse yo'q). «✍️ Esse» bo'limida ham ko'rinadi.`],
       free && ["📣 E'lon kanali", "bot mocklaringiz haqida shu kanallarga o'zi e'lon yozadi (ochilish, eslatma, natija)."],
-      ["🔑 Esse kodi", "o'z o'quvchilaringiz uchun — «👥 O'quvchilarim» bo'limida (ular sizning limitingizdan tekshirtiradi)."],
+      ["🔑 Esse kodi", "o'z o'quvchilaringiz uchun — «👥 O'quvchilarim» bo'limida. O'quvchi kodni bir marta kiritadi, keyin so'ralmaydi: esselari bepul (sizning limitingizdan)."],
     ]),
   }[tab];
   // FREE_IDS: o'quvchilar kredit sotib olishi uchun nima qolgani — sahifa tepasida
@@ -3798,16 +3816,21 @@ VIEWS.practice = async () => {
   const history = r.history.map(h => `<button type="button" class="item" data-pr="${h.id}"><span class="ico">📝</span>
       <span><b>${esc((h.topic || "Mavzusiz esse").slice(0, 60))}</b><small>${dmy(h.created_at)} · ${h.photos ? `📷 ${h.photos} bet` : `${h.words} so'z`}</small></span>
       <span class="score-col">${h.status === "graded" ? essayStamp(h.score_75) : h.status === "failed" ? "❗️" : h.status === "awaiting_credit" ? "💳" : h.status === "expert" ? "🎓" : h.status === "refunded" ? "↩️" : "⏳"}</span></button>`).join("");
-  const codeCard = title => `<div class="card"><b>${title}</b>
-      <span class="muted small">Ustozingiz bergan kodni kiriting (masalan E48213) — esselaringiz <b>ustozingiz limitidan</b> tekshiriladi.</span>
-      <div class="row" style="gap:8px"><input class="input" id="pcode" placeholder="E48213" autocomplete="off" autocapitalize="characters" style="flex:1">
-        <button type="button" class="btn" id="pcode-go">Ulanish</button></div></div>`;
+  const codeRow = `<div class="row" style="gap:8px"><input class="input" id="pcode" aria-label="Ustoz kodi" placeholder="E48213" autocomplete="off" autocapitalize="characters" style="flex:1">
+        <button type="button" class="btn" id="pcode-go">Ulanish</button></div>`;
+  const mine = t.some(x => x.kind === "student");  // ustozga ulangan — kod qayta so'ralmaydi (boshqa ustoz uchun yig'iq turadi)
+  const codeCard = mine
+    ? `<details class="card"><summary class="muted small" style="cursor:pointer">➕ Boshqa ustozga ham ulanish</summary><div style="margin-top:10px">${codeRow}</div></details>`
+    : `<div class="card"><b>🔑 Ustozingiz kodi bormi?</b>
+      <span class="muted small">Ustozingiz bergan kodni <b>bir marta</b> kiriting (masalan E48213) — esselaringiz <b>bepul</b> tekshiriladi, kod qayta so'ralmaydi.</span>
+      ${codeRow}</div>`;
   // Tartib: kredit (tepada, «+» — sotib olish) → tekshiruvchi → mavzu → qanday yuborish (matn / rasm) → tugma
   $app.innerHTML = `<div class="view">
     <div class="hero"><span class="brand"><i>I</i>Esse tekshirish</span><h1>✍️ Esse yozing</h1>
       <span class="muted small">AI imtihondagidek 75 ballik shkalada tekshiradi va har mezon bo'yicha tahlil beradi.</span></div>
-    ${!t.length ? `${codeCard("🔑 Ustozingiz kodi bormi?")}
+    ${!t.length ? `${codeCard}
     <div class="card empty"><div class="big">🔗</div><b>Hozircha tekshiruvchi yo'q</b><span>Ustozingiz kodini kiriting yoki undan taklif havolasini so'rang.</span></div>` : `
+    ${mine ? "" : codeCard}
     <div id="pbar"></div>
     <div class="card" id="pbuybox" style="display:none;gap:10px"></div>
     <div class="section-title"><h2>👤 Tekshiruvchi</h2></div>
@@ -3829,7 +3852,7 @@ VIEWS.practice = async () => {
     </div>
     <button type="button" class="btn block" id="psend">Tekshirtirish</button>
     <div id="my-essay"></div>
-    ${codeCard("🔑 Boshqa ustozning kodi bormi?")}`}
+    ${mine ? codeCard : ""}`}
     ${history ? `<div class="section-title"><h2>Oldingi esselarim</h2></div><div class="list">${history}</div>` : ""}
   </div>`;
   document.querySelectorAll("[data-pr]").forEach(x => x.onclick = () => showPractice(+x.dataset.pr));
@@ -3858,7 +3881,7 @@ VIEWS.practice = async () => {
   const canBuy = () => pub() && teacher.open && (teacher.packs || []).length > 0;
   const bar = () => {
     $id("pbar").innerHTML = !pub()
-      ? `<div class="card"><b>📅 Bu oy: ${teacher.left} / ${teacher.limit} ta esse</b><span class="muted small">Ustozingiz hisobidan tekshiriladi.</span></div>`
+      ? `<div class="card"><b>✅ Siz uchun bepul · bu oy ${teacher.left} / ${teacher.limit} ta esse qoldi</b><span class="muted small">${esc(teacher.name)}ning o'quvchisisiz — ustozingiz hisobidan tekshiriladi.</span></div>`
       : `<div class="card"><div class="row between" style="align-items:center;gap:10px">
           <span><b>💳 Kreditingiz: ${teacher.balance || 0} ta</b><br><span class="muted small">Har esse — 1 kredit${teacher.open && teacher.free_left ? ` · 🎁 ${teacher.free_left} ta bepul` : ""}${teacher.waiting ? ` · ⏳ ${teacher.waiting} ta esse kredit kutmoqda` : ""}</span></span>
           ${canBuy() ? `<button type="button" class="btn" id="pplus" aria-label="Kredit sotib olish" style="min-width:48px;padding:8px 14px;font-size:22px;line-height:1">+</button>` : ""}</div></div>`;

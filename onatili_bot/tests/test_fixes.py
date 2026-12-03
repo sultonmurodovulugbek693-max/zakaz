@@ -1920,6 +1920,32 @@ class AiRoutes(ServerBase):
             webapp.ADMIN_IDS.discard(OWNER)
             essay_ai.forget_choices()
 
+    async def test_claude_log_admin_only(self):
+        """«🧾 Claude tarixi»: Claude tekshirgan esse — ustoz, o'quvchi, ball (75), narx. FREE_IDS ko'rmaydi, faqat ADMIN_IDS."""
+        pid = db.create_practice(OWNER, OTHER, "Mavzu", "Matn")
+        db.save_practice_result(pid, {"score": 20, "cost": 0.00271})
+        manual = db.create_practice(OWNER, OTHER, "Mavzu", "Matn")  # Claude chaqirilmagan (narx 0) — ro'yxatga kirmaydi
+        db.save_practice_result(manual, {"score": 18, "cost": 0})
+        db.record_ai_usage("essay", "claude-haiku-5-5", {"in": 1000, "out": 2000, "cost": 0.00271})
+        saved = plans.FREE_IDS
+        plans.FREE_IDS = {OWNER}
+        try:
+            self.assertEqual((await self.get("/api/admin/ai"))[0], 403)  # FREE_IDS — yo'q
+        finally:
+            plans.FREE_IDS = saved
+        webapp.ADMIN_IDS.add(OWNER)
+        try:
+            status, data = await self.get("/api/admin/ai")
+            self.assertEqual(status, 200, data)
+            log = data["claude_log"]
+            mine = [e for e in log["essays"] if e["cost"] == 0.00271]
+            self.assertEqual([(e["score_75"], e["src"]) for e in mine], [(67, "practice")])
+            self.assertFalse([e for e in log["essays"] if e["cost"] == 0])
+            self.assertGreaterEqual(log["total"], 0.0027)
+            self.assertTrue(log["days"] and log["days"][0]["calls"] >= 1)
+        finally:
+            webapp.ADMIN_IDS.discard(OWNER)
+
     async def test_buttons_choose_ai_per_task(self):
         essay_ai.ANTHROPIC_API_KEY = ""
         self.assertEqual(essay_ai.route("essay"), (None, None))  # esseni faqat Claude — kalit yo'q: AI esse o'chiq
@@ -2049,22 +2075,20 @@ class PracticePublic(ServerBase):
     async def send(self):
         return await self.post("/api/practice", {"teacher_id": OWNER, "topic": "Kitob", "essay": self.ESSAY})
 
-    async def test_stranger_free_then_credit_in_app(self):
+    async def test_stranger_pays_from_first_essay_in_app(self):
         self.user = {"id": OTHER, "name": "Begona", "username": None}
         self.assertTrue((await self.get("/api/bootstrap"))[1]["practice"])  # «✍️ Esse» — hamma uchun panelda
         self.assertEqual((await self.get("/api/practice"))[1]["teachers"], [])  # hech bir ustozni tanimaydi
         db.remember_public(OWNER, OTHER)  # ommaviy havolani botda ochdi
         _, home = await self.get("/api/practice")
         t = home["teachers"][0]
-        self.assertEqual((t["kind"], t["free_left"], t["balance"], [p["essays"] for p in t["packs"]]), ("public", 2, 0, [1, 5]))
+        self.assertEqual((t["kind"], t["free_left"], t["balance"], [p["essays"] for p in t["packs"]]), ("public", 0, 0, [1, 5]))
 
-        for _ in range(2):
-            status, res = await self.send()
-            self.assertEqual((status, res["status"], res["free"]), (200, "pending", True), res)
-        status, res = await self.send()  # bepullar tugadi, kredit yo'q — esse qabul qilinmaydi: avval kredit sotib oladi
+        status, res = await self.send()  # begonaga bepul yo'q, krediti ham yo'q — avval kredit sotib oladi
         self.assertEqual((status, res.get("need_credit")), (402, True), res)
         t = (await self.get("/api/practice"))[1]["teachers"][0]
         self.assertEqual((t["free_left"], t["waiting"]), (0, 0))
+        self.assertEqual(db.practice_of_student(OTHER, 20), [])
 
         status, order = await self.post("/api/practice/wallet-order", {"teacher_id": OWNER, "essays": 5})
         self.assertEqual((status, order["payment"]["amount"]), (200, 20000), order)
@@ -2091,7 +2115,8 @@ class PracticePublic(ServerBase):
         try:
             self.user = {"id": OTHER, "name": "Begona", "username": None}
             t = (await self.get("/api/practice"))[1]["teachers"]
-            self.assertEqual([(x["id"], x["kind"], x.get("platform"), x["free_left"]) for x in t], [(OWNER, "public", True, 1)])  # FREE_IDS — 1 ta bepul
+            self.assertEqual([(x["id"], x["kind"], x.get("platform"), x["free_left"]) for x in t], [(OWNER, "public", True, 0)])  # FREE_IDS'da ham bepul yo'q
+            self.assertEqual((await self.send())[0], 402)
         finally:
             plans.FREE_IDS = saved
         code = db.essay_code_of(OWNER)
@@ -2623,6 +2648,17 @@ class ScheduledMock(ServerBase):
             db.record_ai_usage("essay", "claude-sonnet-5-5", {"in": 1000, "out": 500, "cost": 0.05})
         c = (await self.get("/api/bootstrap"))[1]["claude"]
         self.assertEqual((c["usd"], c["per_essay"], c["essays_left"], c["checked"]), (9.9, 0.05, 198, 2))
+        # Boshqa model narxi o'rtachaga aralashmaydi, lekin balansdan ayriladi
+        db.record_ai_usage("essay", "claude-haiku-5-5", {"in": 1000, "out": 500, "cost": 0.9})
+        c = (await self.get("/api/bootstrap"))[1]["claude"]
+        self.assertEqual((c["usd"], c["per_essay"], c["checked"], c["spent"]), (9.0, 0.05, 3, 1.0))
+        # Balans shu kuni qayta kiritilsa — oldingi sarf ikkinchi marta ayrilmaydi
+        await self.post("/api/teacher/settings", {"claude_balance": "4.81"})
+        c = (await self.get("/api/bootstrap"))[1]["claude"]
+        self.assertEqual((c["usd"], c["spent"], c["checked"], c["per_essay"]), (4.81, 0, 0, 0.05))
+        # Eski yozuv (cost0 yo'q) ham ishlaydi
+        db.set_setting("claude_balance", '{"usd": 10, "day": "2026-01-01"}')
+        self.assertEqual((await self.get("/api/bootstrap"))[1]["claude"]["usd"], 9.0)
         self.assertEqual((await self.get("/api/bootstrap"))[1]["default_channel"], "@Til_va_adabiyot_Xalilov")
 
     async def test_paying_student_not_locked_out_after_entry(self):

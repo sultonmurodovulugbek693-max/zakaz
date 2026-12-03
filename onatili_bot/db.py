@@ -1749,6 +1749,15 @@ def claude_spent_since(day: str) -> dict:
     return out
 
 
+def claude_essay_average(model: str, days: int = 30) -> float | None:
+    """Shu model bilan bitta esse o'rtacha necha $ (oxirgi kunlar); hali tekshirmagan bo'lsa — None."""
+    since = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    with connect() as conn:
+        row = conn.execute("SELECT SUM(calls) AS calls, SUM(cost) AS cost FROM ai_usage "
+                           "WHERE kind = 'essay' AND model = ? AND day >= ?", (model[:60], since)).fetchone()
+    return float(row["cost"] or 0) / int(row["calls"]) if row and row["calls"] else None
+
+
 def wallets_of_student(student_id: int) -> list[dict]:
     """Begona o'quvchi tanigan ustozlar (ommaviy havola orqali) va har biridagi krediti."""
     with connect() as conn:
@@ -2060,6 +2069,36 @@ def ai_usage_since(day: str) -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def claude_essay_log(limit: int = 100) -> list[dict]:
+    """Claude tekshirgan esselar (mashq va mock) — kim, qachon, ball, narx; yangisi tepada, faqat oxirgi `limit` tasi.
+    cost > 0 — Claude chaqirilgan. Alohida jadval emas: esselarning o'zidan o'qiladi (o'chirilmaydi — o'quvchi natijasi)."""
+    names = ("tu.full_name AS teacher_name, tu.username AS teacher_username, "
+             "su.full_name AS student_full, su.username AS student_username")
+    with connect() as conn:
+        practice = conn.execute(
+            f"SELECT p.id, p.teacher_id, p.student_id, p.status, p.ai_score, p.cost, "
+            f"COALESCE(p.graded_at, p.created_at) AS at, NULL AS student_name, {names} FROM practice_essays p "
+            "LEFT JOIN users tu ON tu.tg_id = p.teacher_id LEFT JOIN users su ON su.tg_id = p.student_id "
+            "WHERE p.cost > 0 ORDER BY p.id DESC LIMIT ?", (limit,)).fetchall()
+        mock = conn.execute(
+            f"SELECT e.id, t.owner_id AS teacher_id, a.tg_id AS student_id, e.status, e.ai_score, e.cost, "
+            f"COALESCE(e.graded_at, e.created_at) AS at, a.student_name, {names} FROM essays e "
+            "JOIN attempts a ON a.id = e.attempt_id JOIN tests t ON t.id = a.test_id "
+            "LEFT JOIN users tu ON tu.tg_id = t.owner_id LEFT JOIN users su ON su.tg_id = a.tg_id "
+            "WHERE e.cost > 0 ORDER BY e.id DESC LIMIT ?", (limit,)).fetchall()
+    rows = [{"src": "practice", **dict(r)} for r in practice] + [{"src": "mock", **dict(r)} for r in mock]
+    rows.sort(key=lambda r: r["at"] or "", reverse=True)
+    return rows[:limit]
+
+
+def claude_days(limit: int = 30) -> list[dict]:
+    """Claude sarfi kunma-kun (barcha ishlar: esse, rasm o'qish, yozma javob, chek)."""
+    with connect() as conn:
+        rows = conn.execute("SELECT day, SUM(calls) AS calls, SUM(failures) AS failures, SUM(cost) AS cost FROM ai_usage "
+                            "WHERE LOWER(model) LIKE '%claude%' GROUP BY day ORDER BY day DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(row) for row in rows]
+
+
 def ai_waiting_by_owner() -> list[dict]:
     """AI navbatida kutayotganlar ustoz bo'yicha: yozma javoblar (titullar) va esselar."""
     with connect() as conn:
@@ -2171,7 +2210,8 @@ def purge_old_files(keep_days: int = FILES_KEEP_DAYS) -> dict[str, int]:
     """Bazani to'ldirmaslik uchun eski rasmlar o'chiriladi — yozuvning o'zi (summa, sana, holat, chek izi) qoladi:
       • ko'rib chiqilgan to'lov cheklari (esse, kredit, tarif) va arizalardagi rasmlar — keep_days kundan keyin;
       • esse sahifalari rasmlari — 1 kundan keyin (matni o'qib olingan); tugatilmagan yig'ish — «eskirgan» bo'ladi;
-      • 1-varag'i kelmay qolgan 2-varaq (yozma kataklar) rasmlari — keep_days kundan keyin.
+      • 1-varag'i kelmay qolgan 2-varaq (yozma kataklar) rasmlari — keep_days kundan keyin;
+      • onlayn testning jonli holati (live: kim ochgan, nechta belgilagan) — keep_days kundan keyin (natija attempts'da).
     Qaytaradi: {jadval: nechta yozuv tozalandi}."""
     before = (datetime.now() - timedelta(days=keep_days)).strftime("%Y-%m-%d %H:%M")
     day_ago = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
@@ -2189,6 +2229,8 @@ def purge_old_files(keep_days: int = FILES_KEEP_DAYS) -> dict[str, int]:
             "WHERE updated_at < ? AND (status = 'collecting' OR (pages IS NOT NULL AND pages <> '[]'))",
             (day_ago,)).rowcount or 0
         out["written_pending"] = conn.execute("DELETE FROM written_pending WHERE created_at < ?", (before,)).rowcount or 0
+        out["live"] = conn.execute("DELETE FROM live WHERE seen_at < ?",
+                                   (int(time.time()) - keep_days * 86400,)).rowcount or 0
     return out
 
 

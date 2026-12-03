@@ -1682,7 +1682,10 @@ async def teacher_settings_save(request: web.Request) -> web.Response:
             raise ApiError(400, "Balansni dollarda yozing, masalan 20 yoki 12,50")
         if not 0 <= usd <= 100_000:
             raise ApiError(400, "Balans 0 – 100 000 $ oralig'ida bo'lsin")
-        await run(db.set_setting, "claude_balance", json.dumps({"usd": usd, "day": plans.now().strftime("%Y-%m-%d")}))
+        # Shu paytgacha bo'lgan sarf eslab qolinadi: kiritilgan balansdan faqat keyingi sarf ayriladi
+        before = await run(db.claude_spent_since, "2000-01-01")
+        await run(db.set_setting, "claude_balance", json.dumps({
+            "usd": usd, "day": plans.now().strftime("%Y-%m-%d"), "cost0": before["cost"], "calls0": before["essay_calls"]}))
     if "announce_channels" in payload:  # «📣 E'lon kanali»: bot mocklar haqida o'zi yozib turadi — FREE_IDS / admin
         if not plans.ai_unlimited(user["id"]):
             raise ApiError(403, "E'lon kanali — faqat ruxsat berilgan ustozlar uchun")
@@ -1734,11 +1737,36 @@ def ai_models_view() -> dict:
     return {"keys": keys,
             "rubric": {"chosen": essay_ai.rubric_choice(),
                        "options": [{"key": k, "name": v["name"]} for k, v in essay_ai.RUBRICS.items()]},
+            "claude_log": claude_log_view(),
             "tasks": [
         {"key": task, "title": title, "chosen": essay_ai.choice_of(task), "working": essay_ai.route_name(task),
          "options": [{"key": c, "name": essay_ai.CHOICE_NAMES[c], "locked": not keys[essay_ai.CHOICES[c][0]]}
                      for c in essay_ai.allowed_choices(task)]}
         for task, (title, _default) in essay_ai.TASKS.items()]}
+
+
+def server_to_tashkent(value: str | None) -> str:
+    """Bazadagi vaqt (server soati, Render'da UTC) → Toshkent vaqti «YYYY-MM-DD HH:MM»."""
+    try:
+        return datetime.strptime((value or "")[:16], "%Y-%m-%d %H:%M").astimezone(plans.TASHKENT).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return value or ""
+
+
+def claude_log_view() -> dict:
+    """«🧾 Claude tarixi» (faqat ADMIN_IDS): har bir Claude tekshirgan esse — ustoz, o'quvchi, ball, narx; kunlik sarf."""
+    def who(name, username, tg_id):
+        return name or (f"@{username}" if username else str(tg_id or "—"))
+    essays = [{"at": server_to_tashkent(r["at"]), "src": r["src"], "status": r["status"],
+               "teacher": who(r["teacher_name"], r["teacher_username"], r["teacher_id"]),
+               "teacher_username": r["teacher_username"],
+               "student": who(r["student_full"] or r["student_name"], r["student_username"], r["student_id"]),
+               "student_username": r["student_username"],
+               "score_75": essay_to_75(r["ai_score"]), "cost": round(float(r["cost"] or 0), 5)}
+              for r in db.claude_essay_log()]
+    days = [{"day": d["day"], "calls": int(d["calls"] or 0), "failures": int(d["failures"] or 0),
+             "cost": round(float(d["cost"] or 0), 5)} for d in db.claude_days()]
+    return {"essays": essays, "days": days, "total": round(db.claude_spent_since("2000-01-01")["cost"], 4)}
 
 
 async def ai_models(request: web.Request) -> web.Response:
@@ -1827,29 +1855,34 @@ CLAUDE_ESSAY_COST = 0.02  # $ — tarix bo'lmasa, Sonnet bilan bitta esse tekshi
 HAIKU_ESSAY_COST = 0.003  # $ — Haiku bilan (≈ 2 ming kirish + 3–5 ming chiqish tokeni)
 
 
-def essay_cost_estimate() -> tuple[float, str]:
-    """Tarix bo'lmasa: hozir esseni qaysi Claude baholaydi va bitta esse taxminan qancha ($)."""
+def essay_cost_estimate() -> tuple[float, str, str]:
+    """Hozir esseni qaysi Claude baholaydi: tarix bo'lmasa taxminiy narx ($), nomi, model."""
     _provider, model = essay_ai.route("essay")
     model = model or essay_ai.CLAUDE_MODEL
-    return (HAIKU_ESSAY_COST if "haiku" in model else CLAUDE_ESSAY_COST), ("Claude Haiku" if "haiku" in model else "Claude Sonnet")
+    return (HAIKU_ESSAY_COST if "haiku" in model else CLAUDE_ESSAY_COST), ("Claude Haiku" if "haiku" in model else "Claude Sonnet"), model
 
 
 def claude_capacity() -> dict | None:
-    """Claude yana nechta esse tekshira oladi: admin kiritgan balans − o'shandan beri sarf, ÷ bitta esse narxi."""
+    """Claude yana nechta esse tekshira oladi: admin kiritgan balans − o'shandan beri sarf, ÷ bitta esse narxi.
+    Anthropic hisobiga ulanmagan — faqat botning o'zi yozgan sarf."""
     try:
         saved = json.loads(db.get_settings().get("claude_balance") or "null")
     except ValueError:
         saved = None
     if not saved:
         return None
-    spent = db.claude_spent_since(saved["day"])
-    left = max(0.0, float(saved["usd"]) - spent["cost"])
-    estimate, model = essay_cost_estimate()
-    # Haqiqiy o'rtacha (tekshiruvlar bo'lsa) — aks holda tanlangan modelga qarab taxmin
-    per = spent["essay_cost"] / spent["essay_calls"] if spent["essay_calls"] else estimate
+    # Eski yozuvda (cost0 yo'q) — kun boshidan hisoblanadi
+    spent = db.claude_spent_since("2000-01-01" if "cost0" in saved else saved["day"])
+    cost = max(0.0, spent["cost"] - float(saved.get("cost0") or 0))
+    checked = max(0, spent["essay_calls"] - int(saved.get("calls0") or 0))
+    left = max(0.0, float(saved["usd"]) - cost)
+    estimate, model, model_id = essay_cost_estimate()
+    # Aynan tanlangan modelning haqiqiy o'rtachasi (boshqa model narxi aralashmaydi) — bo'lmasa taxmin
+    average = db.claude_essay_average(model_id)
+    per = average or estimate
     return {"usd": round(left, 2), "set_usd": float(saved["usd"]), "since": saved["day"], "per_essay": round(per, 4),
-            "essays_left": int(left / per) if per > 0 else 0, "checked": spent["essay_calls"], "model": model,
-            "estimated": not spent["essay_calls"]}
+            "essays_left": int(round(left / per, 6)) if per > 0 else 0, "checked": checked, "model": model,
+            "spent": round(cost, 2), "estimated": not average}
 
 
 def announce_channels(teacher_id: int) -> list[dict]:
@@ -2769,14 +2802,12 @@ async def send_pdf(request: web.Request) -> web.Response:
 
 STUDENT_LIMIT_DEFAULT = 10
 PRACTICE_MIN_WORDS, PRACTICE_MAX_CHARS = 60, 20000
-PUBLIC_FREE = 2  # ommaviy havola: begona o'quvchiga shuncha bepul esse (ustoz limitidan), keyin kredit
-PLATFORM_FREE = 1  # FREE_IDS / admin tekshiruvchisi («✍️ Esse», ustozi yo'qlar): AI xarajati bot egasidan — 1 ta
+PUBLIC_FREE = 0  # begona o'quvchiga bepul esse yo'q — faqat kredit; ustozning o'quvchisi (kod bilan ulangan) — bepul
 
 
 def public_free(teacher_id: int) -> int:
-    """Begonaga nechta bepul esse: FREE_IDS / admin — 1 ta (xarajat bot egasidan, ko'p akkaunt bilan suiiste'mol
-    qilinmasin), oddiy ustoz — 2 ta (o'z limitidan)."""
-    return PLATFORM_FREE if plans.ai_unlimited(teacher_id) else PUBLIC_FREE
+    """Begonaga nechta bepul esse (hamma ustozda bir xil; hozir 0 — darhol kredit bilan)."""
+    return PUBLIC_FREE
 
 
 def public_open(teacher_id: int) -> bool:

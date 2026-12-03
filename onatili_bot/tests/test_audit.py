@@ -7,6 +7,7 @@ Katta tekshiruvda topilgan xatolar qaytmasin:
   • rasmiy mezondagi 1,5 ball botda to'g'ri ko'rinadi; obuna xabarlarida «0 ta esse» yo'q.
 """
 import io
+import time
 import types
 import unittest
 
@@ -362,6 +363,17 @@ class StorageGuard(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[review["id"]]["receipt"], "kutyapti")  # ko'rib chiqilmagani tegilmaydi
         self.assertEqual((scan["status"], scan["pages"]), ("expired", "[]"))
         self.assertEqual(db.purge_old_files()["wallet_payments"], 0)
+
+    def test_purge_old_live_rows(self):
+        """Onlayn testning jonli holati (live) 30 kundan keyin o'chadi; yangisi qoladi (mockni davom ettirish uchun kerak)."""
+        test = esse_mock([])
+        db.live_ping(test["id"], STUDENT, "Eski", 3, 10)
+        db.live_ping(test["id"], OTHER, "Yangi", 1, 10)
+        with db.connect() as conn:
+            conn.execute("UPDATE live SET seen_at = ? WHERE tg_id = ?", (int(time.time()) - 31 * 86400, STUDENT))
+        self.assertEqual(db.purge_old_files()["live"], 1)
+        self.assertIsNone(db.live_started(test["id"], STUDENT))
+        self.assertIsNotNone(db.live_started(test["id"], OTHER))
 
     def test_recent_scan_still_collects(self):
         test = esse_mock([])
