@@ -3061,11 +3061,20 @@ async def expert_grade(request: web.Request) -> web.Response:
     return ok({"ok": True, "score_75": essay_to_75(result["score"]), "left": len(await run(db.expert_queue, user["id"]))})
 
 
+async def teacher_by_code(user_id: int, raw: str) -> int | None:
+    """Ustozning esse kodi (E + 5 raqam) kimniki — ilovada ham, botda ham shu orqali. Kod bepul tekshiruv beradi, shuning
+    uchun taxmin qilib bo'lmasin: PIN_MAX_FAILS marta xato — PIN_LOCK soniya blok (ApiError 429)."""
+    check_pin_attempts(user_id, 0)  # 0 — test emas, ustoz kodi
+    teacher_id = await run(db.teacher_of_essay_code, raw) if any(ch.isdigit() for ch in raw) else None
+    if not teacher_id:
+        pin_failed(user_id, 0)
+    return teacher_id
+
+
 async def practice_code(request: web.Request) -> web.Response:
     """O'quvchi ilovada ustozning esse kodini (E48213) kiritadi — ustozga ulanadi, esselari ustoz limitidan."""
     user = await auth(request)
-    raw = str((await body(request)).get("code") or "").strip()
-    teacher_id = await run(db.teacher_of_essay_code, raw) if any(ch.isdigit() for ch in raw) else None
+    teacher_id = await teacher_by_code(user["id"], str((await body(request)).get("code") or "").strip())
     if not teacher_id:
         raise ApiError(404, "Bunday kod yo'q — ustozingizdan qayta so'rang (masalan: E48213)")
     if teacher_id == user["id"]:

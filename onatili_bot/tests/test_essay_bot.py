@@ -101,7 +101,7 @@ class EssayBot(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bot.word_count("  Kitob — bilim manbai, 2024-yil.  "), 4)
         self.assertEqual(bot.word_count(""), 0)
 
-    async def test_public_link_two_free_then_payment(self):
+    async def test_public_link_needs_credit_from_first_essay(self):
         # Ustoz: narx va karta, keyin ommaviy
         state = self.state(TEACHER)
         await bot.essay_setup_button(self.callback(TEACHER, "ecs:pub"), state)
@@ -118,24 +118,20 @@ class EssayBot(unittest.IsolatedAsyncioTestCase):
         code = webapp.public_code(TEACHER)
         self.assertEqual(webapp.teacher_from_public(code), TEACHER)
         await bot.open_public(self.message(STRANGER, f"/start {code}"), code)
-        self.assertTrue(any("Bepul: <b>2 / 2</b>" in str(r[1]) for r in self.replies))
+        self.assertFalse(any("🎁 Bepul" in str(r[1]) for r in self.replies))  # begonaga bepul esse yo'q
 
         # So'zlar soni ko'rsatib turiladi
         await self.write_essay(STRANGER)
         counts = [r[1] for r in self.replies if r[0] == STRANGER and "Hozircha" in str(r[1])]
         self.assertIn("40 so'z", counts[0])
         self.assertIn("80 so'z", counts[1])
-        await self.write_essay(STRANGER)
-        self.assertEqual(db.public_free_used(TEACHER, STRANGER), 2)
-        self.assertEqual(db.get_credits(TEACHER) if not plans.SALES_ENABLED else 10, 8 if not plans.SALES_ENABLED else 10)
 
-        # 3-esse — saqlanadi va kredit taklif qilinadi (har esse uchun alohida chek yo'q)
-        await self.write_essay(STRANGER)
+        # Birinchi essedayoq — saqlanadi va kredit taklif qilinadi, AI tekshirmaydi
+        self.assertEqual(db.pending_practice(), [])
         offer = [r for r in self.replies if r[0] == STRANGER and "Essengiz saqlandi" in str(r[1])]
         self.assertEqual(buttons(offer[-1][2]), [f"wbp:{TEACHER}:1"])
         waiting = db.practice_awaiting_credit(TEACHER, STRANGER)
         self.assertEqual(len(waiting), 1)
-        self.assertEqual(db.public_free_used(TEACHER, STRANGER), 2)  # kredit kutayotgani bepullarga kirmaydi
 
     async def setup_public(self, price="5000", packs="5 22 000\n10 - 40000"):
         state = self.state(TEACHER)
@@ -189,9 +185,7 @@ class EssayBot(unittest.IsolatedAsyncioTestCase):
         code = webapp.public_code(TEACHER)
         await bot.open_public(self.message(STRANGER), code)
         self.assertIn(f"wb:{TEACHER}", buttons(self.replies[-1][2]))
-        await self.write_essay(STRANGER)
-        await self.write_essay(STRANGER)
-        await self.write_essay(STRANGER)  # bepullar tugagan — saqlanadi, kredit kutadi
+        await self.write_essay(STRANGER)  # krediti yo'q — saqlanadi, kredit kutadi
         waiting = db.practice_awaiting_credit(TEACHER, STRANGER)[0]
         offer = [r for r in self.replies if r[0] == STRANGER and "Essengiz saqlandi" in str(r[1])][-1]
         self.assertEqual(buttons(offer[2]), [f"wbp:{TEACHER}:1", f"wbp:{TEACHER}:5", f"wbp:{TEACHER}:10"])
@@ -211,9 +205,8 @@ class EssayBot(unittest.IsolatedAsyncioTestCase):
         to_teacher = [s for s in self.bot.sent if s[0] == TEACHER and "Esse krediti" in str(s[1])]
         self.assertEqual(buttons(to_teacher[-1][2]), [f"wp:no:{pay['id']}"])  # AI tasdiqladi — faqat bekor qilish
 
-        await self.write_essay(STRANGER)  # 4-esse — chek so'ralmaydi
+        await self.write_essay(STRANGER)  # 2-esse — chek so'ralmaydi
         self.assertTrue(any("1 kredit yechildi, qoldi: <b>3 ta</b>" in str(r[1]) for r in self.replies if r[0] == STRANGER))
-        self.assertEqual(db.public_free_used(TEACHER, STRANGER), 2)
 
         # Shu chek ikkinchi marta — AI tasdiqlamaydi (ustozga)
         await bot.wallet_pack_button(self.callback(STRANGER, f"wbp:{TEACHER}:1"))

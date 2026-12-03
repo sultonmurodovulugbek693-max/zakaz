@@ -170,7 +170,11 @@ async def cmd_essay_code(message: Message, command: CommandObject) -> None:
     """/kod — ustozga o'z esse kodi; /kod E48213 — o'quvchi ustozga ulanadi."""
     if command.args:
         match = ESSAY_CODE.match(command.args)
-        teacher_id = match and await asyncio.to_thread(db.teacher_of_essay_code, match.group(1))
+        try:
+            teacher_id = match and await webapp.teacher_by_code(message.from_user.id, match.group(1))
+        except webapp.ApiError as error:  # ko'p xato urinish — vaqtincha blok
+            await message.answer("⚠️ " + esc(json.loads(error.text).get("error", "Keyinroq urinib ko'ring")))
+            return
         if not teacher_id:
             await message.answer("❌ Bunday esse kodi yo'q. Ustozingizdan kodni qayta so'rang (masalan: E48213).")
             return
@@ -2436,11 +2440,10 @@ async def grade_one(bot: Bot, essay: dict) -> None:
 
 # ---------- Botda esse tekshiruvi ----------
 # Ustozning o'quvchisi (taklif havolasi yoki esse kodi bilan ulangan) — ustoz kreditidan, oylik chegara bilan.
-# Begona (ustozning ommaviy havolasi) — PUBLIC_FREE ta bepul, keyin ustozdan kredit sotib oladi (bitta chek —
+# Begona (ustozning ommaviy havolasi) — bepul yo'q, ustozdan kredit sotib oladi (bitta chek —
 # bir nechta esse): AI tekshiradi (ustoz kreditidan ham). Esse — matn (bir necha xabar bo'lsa ham),
 # rasm(lar) yoki PDF. Matn yuborilgan sari nechta so'z bo'lgani ko'rsatib turiladi. Ilovada ham — «✍️ Esse tekshirish».
 
-PUBLIC_FREE = webapp.PUBLIC_FREE
 ESSAY_MIN_WORDS = webapp.PRACTICE_MIN_WORDS
 ESSAY_MAX_PHOTOS = 6
 
@@ -2487,7 +2490,7 @@ async def send_essay_setup(bot: Bot, chat_id: int) -> None:
             f"👥 <b>O'quvchilaringiz uchun</b> — bepul, kreditingizdan (har biriga oyiga {limit} ta):\n{own}\n"
             f"yoki botga kod: <code>{code}</code>\n\n"
             f"🌐 <b>Begonalar uchun</b> — {'✅ ochiq' if cfg['public'] else '⛔️ yopiq'}:\n{public}\n"
-            f"{PUBLIC_FREE} ta bepul, keyin o'quvchi <b>kredit</b> sotib oladi (bitta chek — bir nechta esse):\n"
+            "O'quvchi <b>kredit</b> sotib oladi (bitta chek — bir nechta esse), bepul esse yo'q:\n"
             f"📦 {esc(webapp.packs_text(packs))}\n"
             "Pul kartangizga tushadi, chekni AI tekshiradi (shubhali bo'lsa — siz tasdiqlaysiz).\n"
             f"💳 Karta: {card}\n\n"
@@ -2591,7 +2594,7 @@ async def essay_setup_card(message: Message, state: FSMContext) -> None:
 
 
 async def open_public(message: Message, code: str) -> None:
-    """Ustozning ommaviy havolasi: begona o'quvchi esse tekshirtiradi (2 ta bepul, keyin to'lov)."""
+    """Ustozning ommaviy havolasi: begona o'quvchi esse tekshirtiradi (kredit bilan)."""
     teacher_id = webapp.teacher_from_public(code)
     if not teacher_id:
         await message.answer("⌛️ Havola noto'g'ri. Ustozdan yangisini so'rang.")
@@ -2621,7 +2624,8 @@ async def open_public(message: Message, code: str) -> None:
         "AI imtihondagidek 75 ballik shkalada tekshiradi va har mezon bo'yicha tahlil beradi.\n"
         + (f"🎁 Bepul: <b>{free_left} / {quota}</b> ta qoldi\n" if free_left else "")
         + (f"💳 Kreditingiz: <b>{balance} ta</b> esse\n" if balance else "")
-        + f"📦 Kredit: {esc(webapp.packs_text(packs))} so'm — bitta chek, har esse 1 kredit",
+        + f"📦 Kredit: {esc(webapp.packs_text(packs))} so'm — bitta chek, har esse 1 kredit\n"
+        "🔑 Shu ustozning o'quvchisimisiz? Ustoz bergan kodni shu yerga bir marta yozing — esselaringiz bepul bo'ladi.",
         reply_markup=public_markup(teacher_id))
 
 
@@ -2870,7 +2874,7 @@ async def submit_essay(message: Message, state: FSMContext, user) -> None:
         await message.answer("⚠️ Ustozning AI krediti hozir tugagan — kreditingiz yechilmadi, essengiz saqlab qo'yildi. "
                              "Ustozga ayting; keyingi esse yuborganingizda birinchi bo'lib shu esse tekshiriladi.")
     else:
-        await message.answer(f"💳 <b>Essengiz saqlandi</b>{words}\n{LINE}\nBepul {webapp.public_free(teacher_id)} ta tekshiruv ishlatilgan. "
+        await message.answer(f"💳 <b>Essengiz saqlandi</b>{words}\n{LINE}\nTekshiruv kredit bilan, sizda kredit yo'q. "
                              "Kredit oling — to'lov tasdiqlanishi bilan esse o'zi tekshiriladi. Keyingi esselar chek so'ramaydi:",
                              reply_markup=packs_markup(teacher_id, packs))
 
@@ -3041,7 +3045,11 @@ async def fallback(message: Message, state: FSMContext) -> None:
     await state.clear()
     match = ESSAY_CODE.match(message.text or "")
     if match:  # o'quvchi ustozning esse kodini yozdi
-        teacher_id = await asyncio.to_thread(db.teacher_of_essay_code, match.group(1))
+        try:
+            teacher_id = await webapp.teacher_by_code(message.from_user.id, match.group(1))
+        except webapp.ApiError as error:  # ko'p xato urinish — vaqtincha blok
+            await message.answer("⚠️ " + esc(json.loads(error.text).get("error", "Keyinroq urinib ko'ring")))
+            return
         if teacher_id:
             await asyncio.to_thread(db.remember_user, message.from_user.id, message.from_user.full_name,
                                     message.from_user.username)

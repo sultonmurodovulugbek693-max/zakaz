@@ -2128,8 +2128,26 @@ class PracticePublic(ServerBase):
         self.assertEqual(t[0]["kind"], "student")  # endi ustoz limitidan
         status, res = await self.send()
         self.assertEqual((status, db.get_practice(res["id"])["kind"]), (200, "student"), res)
+        self.assertEqual((await self.get("/api/practice"))[1]["teachers"][0]["kind"], "student")  # ulanish saqlanadi
+        status, res = await self.send()  # keyingi safar — kodsiz va bepul
+        self.assertEqual((status, db.get_practice(res["id"])["kind"], db.wallet_balance(OWNER, OTHER)), (200, "student", 0), res)
         self.user = {"id": OWNER, "name": "Ustoz", "username": None}
         self.assertEqual((await self.post("/api/practice/code", {"code": code}))[0], 400)  # o'z kodi
+
+    async def test_teacher_code_locks_after_wrong_guesses(self):
+        """Kod bepul tekshiruv beradi — taxmin qilib bo'lmasin: 5 xato → 1 soat blok (ilova va bot umumiy hisobda)."""
+        webapp._PIN_FAILS.clear()
+        self.addCleanup(webapp._PIN_FAILS.clear)
+        code = db.essay_code_of(OWNER)
+        self.user = {"id": OTHER, "name": "Begona", "username": None}
+        for _ in range(webapp.PIN_MAX_FAILS):
+            self.assertEqual((await self.post("/api/practice/code", {"code": "E00000"}))[0], 404)
+        self.assertEqual((await self.post("/api/practice/code", {"code": code}))[0], 429)  # to'g'risi ham — blokda
+        with self.assertRaises(webapp.ApiError):
+            await webapp.teacher_by_code(OTHER, code)  # bot ham shu orqali
+        self.assertFalse(db.is_linked(OWNER, OTHER))
+        self.user = {"id": STUDENT, "name": "Ali", "username": None}  # boshqa o'quvchiga ta'sir qilmaydi
+        self.assertEqual((await self.post("/api/practice/code", {"code": code}))[0], 200)
 
     async def test_expert_check(self):
         """«🎓 Ekspert»: narxni FREE_IDS qo'yadi (kreditda), o'quvchi tanlaydi, AI olmaydi, ekspert qo'lda baholaydi."""
