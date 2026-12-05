@@ -209,6 +209,10 @@ o'tish» tugmasi → ilovaning **alohida ekrani**. Avval kim ekanligi so'raladi:
 ## Xizmat ishlari (o'zi bajariladi)
 - **Uyg'oq tutish**: Render'ning bepul tarifida server 15 daqiqa so'rovsiz qolsa uxlaydi va bot javob
   bermay qo'yadi. Bot har 10 daqiqada o'z manziliga murojaat qiladi (`KEEP_ALIVE=0` — o'chirish).
+- **Xotira nazorati**: Render'da chegara 512 MB, oshsa server qayta ishga tushadi. Xotira 400 MB dan oshsa
+  adminga xabar keladi (soatiga ko'pi bilan bir marta; chegara — `MEMORY_ALERT_MB`). Mock fayllari (savollar
+  PDF'i) Telegram'dan bir marta yuklanib diskka yoziladi va diskdan uzatiladi — yuzlab o'quvchi bir vaqtda
+  ochsa ham xotira oshmaydi.
 - **Kunlik zaxira nusxa**: har kuni 03:00 (Toshkent) baza nusxasi `ADMIN_IDS` dagi adminlarga fayl bo'lib
   keladi. Hozir olish: botga `/backup`. Tiklash (yangi bazaga): `python restore.py onatili_….json.gz`
 - **Xatolar haqida xabar**: botda xato chiqsa yoki AI 1 soatdan beri ishlamasa — adminga Telegram'da

@@ -3167,6 +3167,7 @@ async def main() -> None:
         asyncio.create_task(ops.daily_backup(bot)),  # har kuni baza nusxasi — adminga
         asyncio.create_task(ops.daily_maintenance(bot)),  # har kecha eski rasmlar tozalanadi, baza hajmi nazorati
         asyncio.create_task(ops.plan_reminders(bot)),  # obuna tugashiga 3 va 1 kun qolganda — o'qituvchiga
+        asyncio.create_task(ops.memory_watch()),  # xotira 400 MB dan oshsa — adminga xabar
     ]
     if url := ops.keep_alive_url():  # Render bepul tarifida server uxlab qolmasin
         tasks.append(asyncio.create_task(ops.keep_alive(url)))

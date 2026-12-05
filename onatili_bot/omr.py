@@ -66,6 +66,9 @@ class ScanError(Exception):
 def _load_image(data: bytes) -> np.ndarray:
     try:
         image = Image.open(io.BytesIO(data))
+        shrink = 2200 / max(image.size)
+        if shrink < 1:  # JPEG darhol kichraytirib ochiladi (uzun tomoni 2200 dan kam emas) — 12 MP surat xotirani to'ldirmasin
+            image.draft("RGB", (round(image.width * shrink), round(image.height * shrink)))
         image = ImageOps.exif_transpose(image).convert("RGB")  # telefon surati yonboshlab qolmasin
     except Exception as error:  # noqa: BLE001 — har qanday buzilgan fayl
         raise ScanError("Rasmni ochib bo'lmadi — JPG yoki PNG surat yuboring") from error

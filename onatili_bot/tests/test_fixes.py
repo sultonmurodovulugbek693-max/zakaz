@@ -3185,3 +3185,36 @@ class RevenueShare(ServerBase):
         self.assertEqual((await self.post(f"/api/admin/withdrawal/{wid}", {"action": "paid"}))[0], 409)
         self.user = {"id": OWNER, "name": "Ustoz", "username": None}
         self.assertEqual((await self.post(f"/api/admin/withdrawal/{wid}", {"action": "reject"}))[0], 403)
+
+
+class MockFileDiskCache(unittest.IsolatedAsyncioTestCase):
+    """Mock fayli: yuzlab o'quvchi bir vaqtda so'rasa ham Telegram'dan bir marta yuklanadi, diskdan uzatiladi."""
+
+    async def asyncSetUp(self):
+        import tempfile
+        from pathlib import Path
+        self.saved = (webapp.FILE_CACHE_DIR, webapp.FILE_CACHE_MAX, webapp.HOOKS.get("download_file"))
+        webapp.FILE_CACHE_DIR = Path(tempfile.mkdtemp())
+        self.calls = 0
+
+        async def download(file_id):
+            self.calls += 1
+            await asyncio.sleep(0.05)
+            return file_id.encode() * 1000
+
+        webapp.HOOKS["download_file"] = download
+
+    async def asyncTearDown(self):
+        webapp.FILE_CACHE_DIR, webapp.FILE_CACHE_MAX, hook = self.saved
+        if hook:
+            webapp.HOOKS["download_file"] = hook
+
+    async def test_one_download_and_limit(self):
+        paths = await asyncio.gather(*[webapp._cached_file("AAAA") for _ in range(200)])
+        self.assertEqual((self.calls, len(set(paths))), (1, 1))
+        self.assertEqual(paths[0].read_bytes(), b"AAAA" * 1000)
+        webapp.FILE_CACHE_MAX = 9000  # ikki fayl sig'adi
+        for file_id in ("BBBB", "CCCC"):
+            await webapp._cached_file(file_id)
+        self.assertEqual(len(list(webapp.FILE_CACHE_DIR.iterdir())), 2)
+        self.assertFalse(paths[0].exists())  # eng eskisi o'chdi

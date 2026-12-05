@@ -17,9 +17,11 @@ import html
 import io
 import json
 import math
+import os
 import random
 import secrets
 import logging
+import tempfile
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -768,7 +770,65 @@ async def files_view(test: dict) -> list[dict]:
              "url": f"/mf/{file_token(test['id'], f['id'], expires)}"} for f in rows]
 
 
-_FILE_CACHE: dict[str, tuple[bytes, float]] = {}  # file_id → (fayl, oxirgi so'ralgan) — mock paytida yuzlab o'quvchi
+# Mock fayllari (savollar PDF'i, rasmlar) diskda saqlanadi va diskdan bo'lib-bo'lib uzatiladi: mock ochilganda
+# yuzlab o'quvchi bir vaqtda so'rasa ham xotira (Render'da 512 MB) deyarli oshmaydi. Server qayta ishga tushsa
+# disk tozalanadi — fayl keyingi so'rovda Telegram'dan qayta yuklanadi.
+FILE_CACHE_DIR = Path(tempfile.gettempdir()) / "onatili_files"
+FILE_CACHE_MAX = 1024 * 1024 * 1024  # diskda ko'pi bilan 1 GB — eskilari o'chiriladi
+_FILE_LOADING: dict[str, asyncio.Future] = {}  # hozir yuklanayotgan fayllar — bir fayl bir marta yuklanadi
+
+
+def _cache_path(file_id: str) -> Path:
+    return FILE_CACHE_DIR / hashlib.sha256(file_id.encode()).hexdigest()
+
+
+def _store_file(path: Path, data: bytes) -> None:
+    FILE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    files = sorted((f for f in FILE_CACHE_DIR.iterdir() if f.is_file()), key=lambda f: f.stat().st_mtime)
+    total = sum(f.stat().st_size for f in files) + len(data)
+    for old in files:  # eng uzoq so'ralmaganlari
+        if total <= FILE_CACHE_MAX:
+            break
+        total -= old.stat().st_size
+        old.unlink(missing_ok=True)
+    temp = path.with_name(path.name + f".{secrets.token_hex(4)}.part")
+    temp.write_bytes(data)
+    os.replace(temp, path)  # yarim yozilgan fayl hech qachon uzatilmaydi
+
+
+async def _cached_file(file_id: str) -> Path:
+    """
+    Mock ochilganda yuzlab o'quvchi bir faylni bir vaqtda so'raydi: fayl Telegram'dan faqat bir marta yuklanib
+    diskka yoziladi, qolganlar o'sha yuklashni kutadi.
+    """
+    path = _cache_path(file_id)
+    if path.exists():
+        try:
+            os.utime(path)  # «oxirgi so'ralgan» — tozalashda eskisi birinchi o'chadi
+        except OSError:
+            pass
+        return path
+    loading = _FILE_LOADING.get(file_id)
+    if loading:
+        return await asyncio.shield(loading)
+    future = asyncio.get_running_loop().create_future()
+    _FILE_LOADING[file_id] = future
+    try:
+        data = await HOOKS["download_file"](file_id)
+        await run(_store_file, path, data)
+        del data
+    except Exception as error:
+        future.set_exception(error)
+        future.exception()  # kutuvchi bo'lmasa ham «retrieved» — ogohlantirish chiqmasin
+        raise
+    except BaseException:  # so'rov bekor qilindi — kutayotganlar ham xato oladi, keyingi so'rov qayta yuklaydi
+        future.set_exception(web.HTTPServiceUnavailable(text="Qaytadan urinib ko'ring"))
+        future.exception()
+        raise
+    finally:
+        _FILE_LOADING.pop(file_id, None)
+    future.set_result(path)
+    return path
 
 
 async def mock_file(request: web.Request) -> web.StreamResponse:
@@ -783,17 +843,10 @@ async def mock_file(request: web.Request) -> web.StreamResponse:
     row = next((f for f in await run(db.test_files, int(test_id)) if f["id"] == int(file_row)), None)
     if not row or "download_file" not in HOOKS:
         raise web.HTTPNotFound(text="Fayl topilmadi")
-    cached = _FILE_CACHE.get(row["file_id"])
-    if cached:
-        data = cached[0]
-    else:
-        data = await HOOKS["download_file"](row["file_id"])
-        if sum(len(v[0]) for v in _FILE_CACHE.values()) > 120 * 1024 * 1024:
-            _FILE_CACHE.clear()
-        _FILE_CACHE[row["file_id"]] = (data, time.time())
+    path = await _cached_file(row["file_id"])
     disposition = "inline" if row["kind"] == "image" else f'inline; filename="savollar_{test_id}.pdf"'
-    return web.Response(body=data, headers={"Content-Type": row["mime"] or "application/octet-stream",
-                                            "Content-Disposition": disposition, "Cache-Control": "private, max-age=3600"})
+    return web.FileResponse(path, headers={"Content-Type": row["mime"] or "application/octet-stream",
+                                           "Content-Disposition": disposition, "Cache-Control": "private, max-age=3600"})
 
 
 MOCK_MIN_ENTRY = timedelta(minutes=5)  # ochilishdan kirish to'xtashigacha eng kam vaqt
@@ -4317,6 +4370,9 @@ async def scan_layout(request: web.Request) -> web.Response:
                "pages": spec.get("pages", 1), "ai": essay_ai.enabled()})
 
 
+_SCAN_SLOTS = asyncio.Semaphore(2)
+
+
 async def scan(request: web.Request) -> web.Response:
     """
     Titul surati → o'qilgan javoblar (TAKLIF: o'qituvchi tekshirib saqlaydi).
@@ -4354,7 +4410,8 @@ async def scan(request: web.Request) -> web.Response:
         return result, written_png, corners
 
     try:
-        result, written_png, corners = await run(work)
+        async with _SCAN_SLOTS:  # bir vaqtda 2 ta surat — har biri yuzlab MB xotira olishi mumkin
+            result, written_png, corners = await run(work)
     except Exception as error:
         message = str(error) if error.__class__.__name__ == "ScanError" else "Rasmni o'qib bo'lmadi — qaytadan suratga oling"
         if error.__class__.__name__ != "ScanError":

@@ -124,6 +124,38 @@ async def run_maintenance(bot: Bot) -> dict:
     return {"purged": purged, "size": size}
 
 
+# ---------- Xotira nazorati ----------
+
+MEMORY_ALERT_MB = int(os.getenv("MEMORY_ALERT_MB") or 400)  # Render bepul tarifida chegara 512 MB
+MEMORY_CHECK_EVERY = 30
+MEMORY_ALERT_GAP = 3600  # bir soatda ko'pi bilan bir xabar
+
+
+def memory_mb() -> float | None:
+    """Jarayon egallagan xotira (RSS), MB. Linux'da (Render) — /proc; boshqa tizimda None."""
+    try:
+        with open("/proc/self/status", encoding="ascii") as status:
+            for line in status:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) / 1024
+    except OSError:
+        return None
+    return None
+
+
+async def memory_watch() -> None:
+    """Xotira MEMORY_ALERT_MB dan oshsa — adminga xabar (bot o'chib qolishidan oldin bilinadi)."""
+    last_alert = 0.0
+    while True:
+        await asyncio.sleep(MEMORY_CHECK_EVERY)
+        used = memory_mb()
+        if used is None:
+            return  # bu tizimda o'lchab bo'lmaydi
+        if used >= MEMORY_ALERT_MB and time.time() - last_alert >= MEMORY_ALERT_GAP:
+            last_alert = time.time()
+            logger.error("Xotira to'lyapti: %.0f MB (chegara 512 MB). Server qayta ishga tushib ketishi mumkin", used)
+
+
 async def daily_maintenance(bot: Bot) -> None:
     while True:
         await asyncio.sleep(_seconds_until(MAINTENANCE_HOUR))
