@@ -5039,15 +5039,21 @@ async def service_worker(_request: web.Request) -> web.Response:
 
 
 async def health(request: web.Request) -> web.Response:
-    """?db=1 — bazagacha (masalan Neon) bitta so'rov necha ms ketishini ham ko'rsatadi (sekinlikni tekshirish uchun)."""
+    """
+    ?db=1 — bot egallagan xotira (Render bepul tarifida chegara 512 MB) va bazagacha (masalan Neon) bitta so'rov
+    necha ms ketishini ham ko'rsatadi (sekinlik / xotira to'lishini tekshirish uchun).
+    """
     if request.query.get("db") != "1":
         return web.Response(text="Bot ishlayapti")
+    import ops
+    used = ops.memory_mb()
+    memory = f" · xotira {used:.0f} / 512 MB" if used is not None else ""
     times = []
     for _ in range(3):
         started = time.perf_counter()
         await run(db.ping)
         times.append(round((time.perf_counter() - started) * 1000))
-    return web.Response(text=f"Bot ishlayapti · baza ({db.backend_name()}): {', '.join(map(str, times))} ms")
+    return web.Response(text=f"Bot ishlayapti{memory} · baza ({db.backend_name()}): {', '.join(map(str, times))} ms")
 
 
 @web.middleware
