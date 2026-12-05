@@ -3264,3 +3264,21 @@ class DbIndexes(unittest.TestCase):
                 self.assertIn(f"ix_{table}_{columns.replace(', ', '_')}", names)
             plan = " ".join(r[-1] for r in conn.execute("EXPLAIN QUERY PLAN SELECT * FROM tests WHERE owner_id = ?", (1,)))
             self.assertIn("ix_tests_owner_id", plan)
+
+
+class ShrinkImage(unittest.TestCase):
+    """Telefon surati kichraytirib ochiladi (xotira kam), burilishi (EXIF) to'g'ri qoladi."""
+
+    def test_shrink_keeps_orientation(self):
+        import io
+        from PIL import Image
+        source = Image.new("RGB", (1600, 1200), "white")
+        source.paste((255, 0, 0), (0, 0, 1600, 120))  # tepasi qizil
+        exif = source.getexif()
+        exif[0x0112] = 6  # 90° — telefon yotqizib saqlagan
+        buffer = io.BytesIO()
+        source.save(buffer, "JPEG", quality=90, exif=exif.tobytes())
+        data, mime = webapp.shrink_image(buffer.getvalue(), "image/jpeg", 400, 85)
+        image = Image.open(io.BytesIO(data)).convert("RGB")
+        self.assertEqual((mime, image.size), ("image/jpeg", (300, 400)))
+        self.assertGreater(image.getpixel((295, 200))[1] < 100, image.getpixel((5, 200))[1] < 100)  # qizil — o'ngda

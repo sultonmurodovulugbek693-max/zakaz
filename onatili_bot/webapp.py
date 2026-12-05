@@ -22,6 +22,7 @@ import random
 import secrets
 import logging
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -1153,6 +1154,10 @@ def _digits(text) -> str:
     return "".join(ch for ch in str(text or "") if ch.isdigit())
 
 
+_SHRINK_SLOTS = threading.BoundedSemaphore(2)  # bir vaqtda 2 ta rasm ochiladi — ko'p kishi yuklasa ham xotira to'lmaydi
+SHRINK_MAX_PIXELS = 60_000_000  # 60 MP dan kattasi — oddiy telefon surati emas (xotirani to'ldiruvchi «bomba»)
+
+
 def shrink_image(data: bytes, mime: str | None, max_side: int = 1600, quality: int = 82) -> tuple[bytes, str | None]:
     """Telefon rasmi (3–8 MB) → JPEG, uzun tomoni max_side gacha: bazada 10–20 barobar kam joy, matni o'qiladigan
     bo'lib qoladi (chek, esse). PDF, rasm bo'lmagan yoki ochilmaydigan fayl — o'zgarmaydi; kichraymasa — asli qoladi."""
@@ -1160,13 +1165,22 @@ def shrink_image(data: bytes, mime: str | None, max_side: int = 1600, quality: i
         return data, mime
     try:
         from PIL import Image, ImageOps
-        with Image.open(io.BytesIO(data)) as source:
-            image = ImageOps.exif_transpose(source)  # telefon «yotqizib» saqlagan rasm to'g'ri tursin
+        with _SHRINK_SLOTS, Image.open(io.BytesIO(data)) as source:
+            if source.width * source.height > SHRINK_MAX_PIXELS:
+                raise ApiError(400, "Rasm juda katta — telefon kamerasi bilan oddiy surat yuboring")
+            # Avval kichraytiriladi (JPEG to'liq o'lchamda ochilmaydi — 12 MP surat ~100 MB o'rniga ~10 MB oladi),
+            # keyin buriladi: telefon «yotqizib» saqlagan rasm to'g'ri tursin
+            scale = max_side / max(source.size)
+            if scale < 1:  # JPEG darhol 1/2, 1/4 yoki 1/8 o'lchamda ochiladi (max_side dan kichik bo'lmaydi)
+                source.draft("RGB", (round(source.width * scale), round(source.height * scale)))
+            source.thumbnail((max_side, max_side))
+            image = ImageOps.exif_transpose(source)
             if image.mode != "RGB":
                 image = image.convert("RGB")
-            image.thumbnail((max_side, max_side))
             out = io.BytesIO()
             image.save(out, "JPEG", quality=quality, optimize=True)
+    except ApiError:
+        raise
     except Exception:
         return data, mime
     small = out.getvalue()
@@ -4795,7 +4809,7 @@ async def essay_photo(request: web.Request) -> web.Response:
         if len(data) > 12 * 1024 * 1024:
             raise ApiError(400, "Rasm juda katta (12 MB dan kichik bo'lsin)")
         if data:
-            pages.append(data)
+            pages.append((await run(shrink_image, data, getattr(field, "content_type", None) or "image/jpeg", 2000, 85))[0])
     if not pages:
         raise ApiError(400, "Rasm yuborilmadi")
     return ok({"ok": True, "status": await attach_essay(user, test, attempt, pages)})
