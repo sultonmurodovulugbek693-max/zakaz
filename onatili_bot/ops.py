@@ -127,6 +127,7 @@ async def run_maintenance(bot: Bot) -> dict:
 # ---------- Xotira nazorati ----------
 
 MEMORY_ALERT_MB = int(os.getenv("MEMORY_ALERT_MB") or 400)  # Render bepul tarifida chegara 512 MB
+MEMORY_TRIM_MB = 300
 MEMORY_CHECK_EVERY = 30
 MEMORY_ALERT_GAP = 3600  # bir soatda ko'pi bilan bir xabar
 
@@ -143,14 +144,34 @@ def memory_mb() -> float | None:
     return None
 
 
-async def memory_watch() -> None:
-    """Xotira MEMORY_ALERT_MB dan oshsa — adminga xabar (bot o'chib qolishidan oldin bilinadi)."""
+def release_memory() -> None:
+    """Python bo'shatgan, lekin glibc o'zida ushlab turgan xotirani tizimga qaytaradi (Linux)."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
+async def memory_watch(cleanup=None) -> None:
+    """
+    Har 30 soniyada: tashlab ketilgan ma'lumotlar tozalanadi (cleanup), xotira 300 MB dan oshsa bo'sh qismi
+    tizimga qaytariladi; shundan keyin ham MEMORY_ALERT_MB dan oshsa — adminga xabar.
+    """
     last_alert = 0.0
     while True:
         await asyncio.sleep(MEMORY_CHECK_EVERY)
+        if cleanup:
+            try:
+                cleanup()
+            except Exception:
+                logger.warning("Xotirani tozalash bajarilmadi", exc_info=True)
         used = memory_mb()
         if used is None:
-            return  # bu tizimda o'lchab bo'lmaydi
+            continue  # bu tizimda o'lchab bo'lmaydi (Windows)
+        if used >= MEMORY_TRIM_MB:
+            await asyncio.to_thread(release_memory)
+            used = memory_mb() or used
         if used >= MEMORY_ALERT_MB and time.time() - last_alert >= MEMORY_ALERT_GAP:
             last_alert = time.time()
             logger.error("Xotira to'lyapti: %.0f MB (chegara 512 MB). Server qayta ishga tushib ketishi mumkin", used)

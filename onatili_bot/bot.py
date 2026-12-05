@@ -3098,7 +3098,26 @@ async def bot_username(bot: Bot) -> str:
     return _BOT_USERNAME[0]
 
 
+def limit_memory() -> None:
+    """
+    Render (Linux): har oqim o'z xotira «arenasini» ochmasin — ikkitasi yetadi (aks holda bo'shagan xotira
+    tizimga qaytmay, jarayon asta-sekin kattalashadi). Fon ishlari (PDF, Excel, baza) bir vaqtda ko'pi bilan
+    WORKER_THREADS ta — o'nlab PDF birdan yasalib xotira to'lmasin (baza ulanishlari ham 8 ta).
+    """
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").mallopt(-8, 2)  # M_ARENA_MAX = 2
+    except (OSError, AttributeError):
+        pass  # Linux emas (Windows'da sinov)
+    from concurrent.futures import ThreadPoolExecutor
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=WORKER_THREADS))
+
+
+WORKER_THREADS = int(os.getenv("WORKER_THREADS") or 8)
+
+
 async def main() -> None:
+    limit_memory()
     if not BOT_TOKEN or BOT_TOKEN == "your_bot_token_here":
         raise SystemExit("BOT_TOKEN topilmadi: .env faylida BOT_TOKEN=... ni BotFather tokeni bilan to'ldiring.")
     db.init()
@@ -3167,7 +3186,7 @@ async def main() -> None:
         asyncio.create_task(ops.daily_backup(bot)),  # har kuni baza nusxasi — adminga
         asyncio.create_task(ops.daily_maintenance(bot)),  # har kecha eski rasmlar tozalanadi, baza hajmi nazorati
         asyncio.create_task(ops.plan_reminders(bot)),  # obuna tugashiga 3 va 1 kun qolganda — o'qituvchiga
-        asyncio.create_task(ops.memory_watch()),  # xotira 400 MB dan oshsa — adminga xabar
+        asyncio.create_task(ops.memory_watch(webapp.sweep_sheet_photos)),  # xotira 400 MB dan oshsa — adminga xabar
     ]
     if url := ops.keep_alive_url():  # Render bepul tarifida server uxlab qolmasin
         tasks.append(asyncio.create_task(ops.keep_alive(url)))

@@ -3218,3 +3218,33 @@ class MockFileDiskCache(unittest.IsolatedAsyncioTestCase):
             await webapp._cached_file(file_id)
         self.assertEqual(len(list(webapp.FILE_CACHE_DIR.iterdir())), 2)
         self.assertFalse(paths[0].exists())  # eng eskisi o'chdi
+
+
+class SheetPhotosSweep(unittest.IsolatedAsyncioTestCase):
+    """«Yuborish tugadi» kelmasa ham titul suratlari xotirada qolib ketmaydi — 15 daqiqadan keyin botga ketadi."""
+
+    async def test_stale_photos_flushed(self):
+        sent = []
+
+        async def scan_photos(user_id, test, items):
+            sent.append((user_id, test["id"], len(items)))
+
+        saved = webapp.HOOKS.get("scan_photos")
+        webapp.HOOKS["scan_photos"] = scan_photos
+        try:
+            jpeg = b"\xff\xd8" + b"x" * 100
+            webapp.queue_sheet_photos(7, {"id": 70}, [jpeg, jpeg], "titul")
+            webapp.sweep_sheet_photos()
+            self.assertIn((7, 70), webapp._SHEET_PHOTOS)  # hali yangi
+            since, test = webapp._SHEET_PHOTOS_OF[(7, 70)]
+            webapp._SHEET_PHOTOS_OF[(7, 70)] = (since - webapp.SHEET_PHOTOS_STALE, test)
+            webapp.sweep_sheet_photos()
+            await asyncio.sleep(0.05)
+            self.assertNotIn((7, 70), webapp._SHEET_PHOTOS)
+            self.assertNotIn((7, 70), webapp._SHEET_PHOTOS_OF)
+            self.assertEqual(sent, [(7, 70, 2)])
+        finally:
+            if saved:
+                webapp.HOOKS["scan_photos"] = saved
+            else:
+                webapp.HOOKS.pop("scan_photos", None)

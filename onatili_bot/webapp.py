@@ -2273,7 +2273,7 @@ async def cached_rasch(test: dict, attempts: list[dict]) -> dict:
     state = json.dumps([(a["id"], a["wrong"], a["essay"], a.get("points")) for a in attempts], sort_keys=True)
     key = (test["id"], hash(state))
     if key not in _RASCH_CACHE:
-        if len(_RASCH_CACHE) > 200:
+        if len(_RASCH_CACHE) > 50:
             _RASCH_CACHE.clear()
         _RASCH_CACHE[key] = await run(rasch_breakdown, test, attempts)
     return _RASCH_CACHE[key]
@@ -4812,11 +4812,23 @@ UPLOAD_PART_MAX = 6 * 1024 * 1024
 # uzatiladi (server rasmni ochmaydi ham — protsessorga yuk yo'q). Qolgani «yuborish tugadi»da jo'natiladi
 SHEET_PHOTO_MAX = 1_500_000
 _SHEET_PHOTOS: dict[tuple[int, int], list[tuple[bytes, str]]] = {}
+_SHEET_PHOTOS_OF: dict[tuple[int, int], tuple[float, dict]] = {}  # → (birinchi surat vaqti, test)
+SHEET_PHOTOS_STALE = 15 * 60  # «yuborish tugadi» kelmasa ham suratlar xotirada qolib ketmaydi
+
+
+def sweep_sheet_photos() -> None:
+    """Ustoz yuborishni oxiriga yetkazmagan (ilova yopilgan, tarmoq uzilgan) suratlar — 15 daqiqadan keyin botga."""
+    now = time.time()
+    for (user_id, _), (since, test) in list(_SHEET_PHOTOS_OF.items()):
+        if now - since >= SHEET_PHOTOS_STALE:
+            flush_sheet_photos(user_id, test)
 
 
 def queue_sheet_photos(user_id: int, test: dict, photos: list[bytes], caption: str, attempt_id: int | None = None) -> None:
     """attempt_id — birinchi surat (1-varaq) shu natijaga bog'lanadi: ilovada titul rasmi belgilar bilan ko'rinadi."""
+    sweep_sheet_photos()
     items = _SHEET_PHOTOS.setdefault((user_id, test["id"]), [])
+    _SHEET_PHOTOS_OF.setdefault((user_id, test["id"]), (time.time(), test))
     for index, photo in enumerate(photos):
         if photo[:2] == b"\xff\xd8" and len(photo) <= SHEET_PHOTO_MAX:  # faqat JPEG
             items.append((photo, caption[:900], attempt_id if index == 0 else None))
@@ -4826,6 +4838,7 @@ def queue_sheet_photos(user_id: int, test: dict, photos: list[bytes], caption: s
 
 def flush_sheet_photos(user_id: int, test: dict) -> None:
     items = _SHEET_PHOTOS.pop((user_id, test["id"]), None)
+    _SHEET_PHOTOS_OF.pop((user_id, test["id"]), None)
     if items and "scan_photos" in HOOKS:
         in_background(HOOKS["scan_photos"](user_id, test, items), "Titul suratlari")
 

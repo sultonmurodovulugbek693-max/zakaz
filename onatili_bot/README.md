@@ -212,7 +212,9 @@ o'tish» tugmasi → ilovaning **alohida ekrani**. Avval kim ekanligi so'raladi:
 - **Xotira nazorati**: Render'da chegara 512 MB, oshsa server qayta ishga tushadi. Xotira 400 MB dan oshsa
   adminga xabar keladi (soatiga ko'pi bilan bir marta; chegara — `MEMORY_ALERT_MB`). Mock fayllari (savollar
   PDF'i) Telegram'dan bir marta yuklanib diskka yoziladi va diskdan uzatiladi — yuzlab o'quvchi bir vaqtda
-  ochsa ham xotira oshmaydi.
+  ochsa ham xotira oshmaydi. 300 MB dan oshsa bo'sh qolgan xotira tizimga qaytariladi; og'ir fon ishlari (PDF,
+  Excel) bir vaqtda ko'pi bilan 8 ta (`WORKER_THREADS`); yuborilmay qolgan titul suratlari 15 daqiqada botga ketadi.
+  Bot ishga tushganda ~200 MB oladi (aiogram ~160 MB), qolgani so'rovlar uchun.
 - **Kunlik zaxira nusxa**: har kuni 03:00 (Toshkent) baza nusxasi `ADMIN_IDS` dagi adminlarga fayl bo'lib
   keladi. Hozir olish: botga `/backup`. Tiklash (yangi bazaga): `python restore.py onatili_….json.gz`
 - **Xatolar haqida xabar**: botda xato chiqsa yoki AI 1 soatdan beri ishlamasa — adminga Telegram'da
