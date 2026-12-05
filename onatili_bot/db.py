@@ -596,6 +596,41 @@ def _row(row) -> dict | None:
     return dict(row) if row is not None else None
 
 
+# Tez-tez qidiriladigan ustunlarga indeks — aks holda har so'rov butun jadvalni o'qiydi (o'quvchilar ko'paygan
+# sari sekinlashadi). PRIMARY KEY / UNIQUE boshidagi ustunlar o'zi indekslangan — ular bu yerda yo'q
+INDEXES = [
+    ("tests", "owner_id"),                        # ustozning testlari
+    ("tests", "closes_at"),                       # mock navbati (har daqiqa)
+    ("attempts", "tg_id"),                        # o'quvchining natijalari
+    ("essays", "status"),                         # AI navbati: pending
+    ("students", "attempt_id"),
+    ("written_jobs", "test_id"),
+    ("written_jobs", "status"),                   # AI navbati: pending
+    ("practice_essays", "teacher_id, student_id"),
+    ("practice_essays", "student_id"),
+    ("practice_essays", "status"),
+    ("classes", "owner_id"),
+    ("class_students", "class_id"),
+    ("teacher_students", "student_id"),           # o'quvchining ustozlari
+    ("pass_payments", "teacher_id, student_id"),
+    ("pass_payments", "student_id"),
+    ("wallet_payments", "teacher_id, student_id"),
+    ("wallet_payments", "student_id"),
+    ("withdrawals", "teacher_id"),
+    ("teacher_earnings", "teacher_id"),
+    ("test_files", "test_id"),
+    ("payments", "tg_id"),
+    ("app_tokens", "tg_id"),
+    ("mock_signups", "tg_id"),
+]
+
+
+def _create_indexes(conn) -> None:
+    for table, columns in INDEXES:
+        name = f"ix_{table}_{columns.replace(', ', '_')}"
+        conn.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})")
+
+
 def init() -> None:
     _forget_settings()  # yangi (yoki tiklangan) baza — xotiradagi sozlamalar eskirgan
     with connect() as conn:
@@ -608,6 +643,7 @@ def init() -> None:
                 columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
                 if column not in columns:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        _create_indexes(conn)  # ustunlar qo'shilgandan keyin
         # Titul ko'rinishlarining oldingi nomlari → hozirgilari
         conn.execute("UPDATE tests SET sheet_style = 'large' WHERE sheet_style = 'evalbee'")
         conn.execute("UPDATE tests SET sheet_style = 'columns' WHERE sheet_style = 'dtm'")

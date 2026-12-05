@@ -3248,3 +3248,19 @@ class SheetPhotosSweep(unittest.IsolatedAsyncioTestCase):
                 webapp.HOOKS["scan_photos"] = saved
             else:
                 webapp.HOOKS.pop("scan_photos", None)
+
+
+class DbIndexes(unittest.TestCase):
+    """Tez-tez qidiriladigan ustunlarga indeks bor — so'rov butun jadvalni o'qimaydi."""
+
+    def test_indexes_used(self):
+        db.init()
+        db.init()  # qayta ishga tushirish xato bermaydi
+        with db.connect() as conn:
+            if db.POSTGRES:
+                return
+            names = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall()}
+            for table, columns in db.INDEXES:
+                self.assertIn(f"ix_{table}_{columns.replace(', ', '_')}", names)
+            plan = " ".join(r[-1] for r in conn.execute("EXPLAIN QUERY PLAN SELECT * FROM tests WHERE owner_id = ?", (1,)))
+            self.assertIn("ix_tests_owner_id", plan)
