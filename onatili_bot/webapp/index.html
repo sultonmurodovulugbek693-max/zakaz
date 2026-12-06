@@ -214,22 +214,49 @@ html.dark .quick-action i { background: #20302a; }
 .essay-wait .run { height: 6px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 18%, transparent); overflow: hidden; }
 .essay-wait .run i { display: block; height: 100%; width: 35%; border-radius: 99px; background: var(--accent); animation: es-run 1.4s ease-in-out infinite; }
 @keyframes es-run { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+/* Jonli kutish kartasi: to'q, nuqtali, pulsatsiyalanuvchi halqa; soniya va bosqichlar */
+.essay-wait.ew-live { position: relative; overflow: hidden; color: #fff; border: 0; padding: 18px; gap: 12px;
+  background: radial-gradient(circle at 92% 0%, rgba(0, 200, 83, .45), transparent 58%), radial-gradient(rgba(168, 240, 99, .2) 1.2px, transparent 1.7px) 0 0 / 16px 16px, var(--hero);
+  animation: ew-glow 2s ease-out infinite; }
+.essay-wait.ew-live::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, .09) 50%, transparent 65%);
+  transform: translateX(-100%); animation: ew-sweep 2.6s ease-in-out infinite; }
+@keyframes ew-glow { 0% { box-shadow: 0 18px 36px -20px rgba(11, 31, 42, .8), 0 0 0 0 rgba(0, 200, 83, .5); } 80%, 100% { box-shadow: 0 18px 36px -20px rgba(11, 31, 42, .8), 0 0 0 12px rgba(0, 200, 83, 0); } }
+@keyframes ew-sweep { 70%, 100% { transform: translateX(100%); } }
+.ew-head { display: flex; align-items: center; gap: 14px; }
+.ew-live .ew-head b { display: block; font-size: 18px; }
+.ew-head small { display: block; color: rgba(255, 255, 255, .7); font-size: 13px; }
+.ew-sec { color: var(--lime); font-weight: 800; font-variant-numeric: tabular-nums; }
+.ew-orb { position: relative; flex: none; width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; background: rgba(168, 240, 99, .14); }
+.ew-orb::before { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--lime); border-right-color: var(--lime); animation: spin 1s linear infinite; }
+.ew-orb i { font-style: normal; font-size: 22px; animation: ew-write 1.2s ease-in-out infinite; }
+@keyframes ew-write { 0%, 100% { transform: translate(0, 0) rotate(0); } 25% { transform: translate(2px, 1px) rotate(6deg); } 50% { transform: translate(-1px, 2px) rotate(-3deg); } 75% { transform: translate(2px, -1px) rotate(4deg); } }
+.ew-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ew-steps li { padding: 8px 4px; border-radius: 12px; text-align: center; font-size: 12px; font-weight: 700; color: rgba(255, 255, 255, .5); background: rgba(255, 255, 255, .07); transition: background .3s, color .3s; }
+.ew-steps li.done { color: var(--lime); }
+.ew-steps li.done::before { content: "✓ "; }
+.ew-steps li.on { color: #fff; background: rgba(168, 240, 99, .16); box-shadow: inset 0 0 0 1px var(--lime); }
+.ew-steps li.on::before { content: "● "; color: var(--lime); animation: ew-blink 1s steps(1) infinite; }
+@keyframes ew-blink { 50% { opacity: .15; } }
+.ew-live .run { background: rgba(255, 255, 255, .1); }
+.ew-live .run i { background: linear-gradient(90deg, var(--lime), #00c853); }
+.ew-note { color: rgba(255, 255, 255, .72); }
 /* Esse bali — muhr: ro'yxatda kichik, natijada katta va tepadan tushadi */
-.es-stamp { --c: var(--good); display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 50%;
-  border: 2.5px solid var(--c); color: var(--c); transform: rotate(-10deg); line-height: 1; box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
-.es-stamp b { font-size: 19px; font-weight: 800; }
-.es-stamp i { font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-top: -6px; }
+.es-stamp { --c: var(--good); display: inline-block; width: 58px; height: 58px; color: var(--c); transform: rotate(-10deg); mix-blend-mode: multiply; }
+.es-stamp svg, .stamp-drop svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .es-stamp.mid, .stamp-drop.mid { --c: var(--warn); }
 .es-stamp.low, .stamp-drop.low { --c: var(--bad); }
-.stamp-drop { --c: var(--good); justify-self: center; display: grid; place-items: center; gap: 2px; width: 156px; height: 156px; border-radius: 50%;
-  border: 4px double var(--c); color: var(--c); text-align: center; transform: rotate(-9deg); margin: 6px 0 4px;
-  box-shadow: inset 0 0 0 6px color-mix(in srgb, var(--c) 14%, transparent); animation: stamp-in .55s cubic-bezier(.2, 1.4, .4, 1) both; }
-.stamp-drop b { font-size: 46px; font-weight: 900; line-height: .9; }
-.stamp-drop span { font-size: 13px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
-.stamp-drop small { font-size: 10px; opacity: .8; }
-@keyframes stamp-in { 0% { opacity: 0; transform: translateY(-140px) scale(1.9) rotate(-28deg); } 70% { opacity: 1; transform: translateY(4px) scale(.94) rotate(-7deg); }
+/* Katta muhr: tepadan tushadi → yerga urilganda siyoh to'lqini, karta silkinadi */
+.stamp-drop { --c: var(--good); position: relative; justify-self: center; width: 188px; height: 188px; margin: 8px 0 6px; color: var(--c); opacity: .93;
+  mix-blend-mode: multiply; transform: rotate(-9deg); animation: stamp-in .55s cubic-bezier(.2, 1.4, .4, 1) both; }
+.stamp-drop::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; border: 3px solid var(--c); opacity: 0; pointer-events: none;
+  animation: stamp-splash .7s .36s ease-out; }
+html.dark .es-stamp, html.dark .stamp-drop { mix-blend-mode: normal; }
+.essay-self:has(> .stamp-drop) { animation: stamp-thud .34s .38s ease-out; }
+@keyframes stamp-in { 0% { opacity: 0; transform: translateY(-160px) scale(2) rotate(-30deg); } 68% { opacity: 1; transform: translateY(5px) scale(.93) rotate(-7deg); }
   100% { transform: translateY(0) scale(1) rotate(-9deg); } }
-@media (prefers-reduced-motion: reduce) { .stamp-drop, .essay-wait .run i { animation: none; } }
+@keyframes stamp-splash { 0% { opacity: .55; transform: scale(.92); } 100% { opacity: 0; transform: scale(1.45); } }
+@keyframes stamp-thud { 0%, 100% { transform: none; } 30% { transform: translateY(3px); } 60% { transform: translateY(-1px); } }
+@media (prefers-reduced-motion: reduce) { .stamp-drop, .stamp-drop::after, .essay-self, .essay-wait .run i, .ew-live, .ew-orb::before, .ew-orb i, .ew-steps li.on::before { animation: none !important; } }
 .essay-wait .spin { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent); animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 details.card { display: block; }  /* yig'ilganda ostida bo'sh joy qolmasin */
@@ -902,6 +929,13 @@ section.pass-card .ps-btn { background: var(--grad); color: var(--btn-fg); }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <filter id="ink" x="-8%" y="-8%" width="116%" height="116%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="7" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  8 0 0 0 -2.15" result="a"/>
+    <feComposite in="SourceGraphic" in2="a" operator="in" result="s"/><feTurbulence type="fractalNoise" baseFrequency=".05" numOctaves="2" seed="2" result="w"/>
+    <feDisplacementMap in="s" in2="w" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+  <path id="stamp-ring" d="M21,100 a79,79 0 1,1 158,0 a79,79 0 1,1 -158,0"/>
+</defs></svg>
 <div class="topbar" id="topbar" hidden><button type="button" class="back" id="back" aria-label="Orqaga">‹ Orqaga</button></div>
 <div id="app"></div>
 <!-- Ochilish ekrani: birinchi sahifa chizilguncha (Flutter ilovada o'zining ochilish ekrani bor — u yerda chiqmaydi) -->
@@ -1563,7 +1597,7 @@ function mockBoardHTML(m) {
   return `<div class="card board-box">
     <div class="row between"><b>${esc(m.title)}</b><span class="muted small">${esc(dmy(m.date))}</span></div>
     ${m.topic ? `<span class="muted small">${esc(m.topic.slice(0, 140))}</span>` : ""}
-    ${first ? `<div class="stamp-drop ${essayLevel(first.score)[0]}"><b>${num(first.score)}</b><span>${esc(shortName(first.name))}</span><small>1-o'rin · ${m.max} dan</small></div>` : ""}
+    ${first ? stampDrop(first.score, shortName(first.name), `★ 1-o'rin ★ IDROK mock ★ ${m.max} balldan `) : ""}
     ${m.top.length > 1 ? `<div>${m.top.slice(1).map((r, i) => `<div class="board-row"><i>${medal(i + 1)}</i><b>${esc(shortName(r.name))}</b><span>${num(r.score)}</span></div>`).join("")}</div>` : ""}
     ${m.my_place ? `<div class="board-row me"><i>${medal(m.my_place - 1)}</i><b>Siz</b><span>${num(m.my_score)}</span></div>` : ""}
     <span class="muted small">👥 ${m.total} kishi qatnashdi${m.owner ? ` · ${esc(m.owner)}` : ""}</span></div>`;
@@ -1878,10 +1912,9 @@ async function watchMyEssay(attemptId) {
     if (!document.body.contains(box)) return;
     if (e && (e.status === "none" || e.status === "self")) { if (e.can_self || e.status === "self") selfEssay(box, attemptId, e); return; }
     if (e && e.status === "graded") { box.innerHTML = myEssayHTML(e); haptic("success"); return; }
-    box.innerHTML = e && e.status === "manual" ? `<div class="card essay-wait"><b>✍️ Essengizni o'qituvchi tekshiradi</b><span class="muted small">Natija e'lon qilinganda ko'rasiz.</span></div>`
-      : e && e.status === "failed" ? `<div class="card essay-wait"><b>✍️ Esse AI'da tekshirilmadi</b><span class="muted small">O'qituvchingiz o'zi baholaydi.</span></div>`
-      : `<div class="card essay-wait"><b><span class="spin"></span> Essengiz tekshirilmoqda…</b><span class="muted small">Odatda 20–60 soniya. Sahifani yopsangiz ham natija saqlanadi.</span></div>`;
-    if (e && (e.status === "manual" || e.status === "failed")) return;
+    if (e && e.status === "manual") { box.innerHTML = `<div class="card essay-wait"><b>✍️ Essengizni o'qituvchi tekshiradi</b><span class="muted small">Natija e'lon qilinganda ko'rasiz.</span></div>`; return; }
+    if (e && e.status === "failed") { box.innerHTML = `<div class="card essay-wait"><b>✍️ Esse AI'da tekshirilmadi</b><span class="muted small">O'qituvchingiz o'zi baholaydi.</span></div>`; return; }
+    essayWaitLive(box);
     await new Promise(r => setTimeout(r, 4000));
   }
 }
@@ -1906,11 +1939,25 @@ function selfEssay(box, attemptId, e) {
 
 // Esse bali (75 ballik) → daraja va rang: 63+ yaxshi, 51+ o'rta, qolgani past
 const essayLevel = v => v >= 70 ? ["", "A'lo"] : v >= 63 ? ["", "Yaxshi"] : v >= 51 ? ["mid", "O'rta"] : ["low", "Past"];
-const essayStamp = v => `<span class="es-stamp ${essayLevel(v)[0]}"><b>${num(v)}</b><i>ball</i></span>`;
+const essayStamp = v => `<span class="es-stamp ${essayLevel(v)[0]}" role="img" aria-label="${num(v)} ball"><svg viewBox="0 0 60 60"><g filter="url(#ink)" fill="currentColor">
+  <circle cx="30" cy="30" r="27" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="30" cy="30" r="22.5" fill="none" stroke="currentColor" stroke-width="1"/>
+  <text x="30" y="35" text-anchor="middle" font-size="21" font-weight="900">${num(v)}</text><text x="30" y="46" text-anchor="middle" font-size="8" font-weight="800" letter-spacing=".6">BALL</text></g></svg></span>`;
+// Katta siyoh muhri: aylana bo'ylab yozuv, markazda ball, ostida yorliq; yulduzlar — daraja (A'lo 3, Yaxshi 2, O'rta 1)
+function stampDrop(v, label, ring) {
+  const stars = v >= 70 ? 3 : v >= 63 ? 2 : v >= 51 ? 1 : 0;
+  const lbl = String(label).toUpperCase();
+  return `<div class="stamp-drop ${essayLevel(v)[0]}" role="img" aria-label="${num(v)} ball · ${esc(label)}"><svg viewBox="0 0 200 200"><g filter="url(#ink)" fill="currentColor">
+    <circle cx="100" cy="100" r="93" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="100" cy="100" r="70" fill="none" stroke="currentColor" stroke-width="2"/>
+    <text font-size="14" font-weight="800"><textPath href="#stamp-ring" textLength="486" lengthAdjust="spacing">${esc(ring.toUpperCase())}</textPath></text>
+    <text x="100" y="62" text-anchor="middle" font-size="13" letter-spacing="3">${"★".repeat(stars)}${"☆".repeat(3 - stars)}</text>
+    <text x="100" y="118" text-anchor="middle" font-size="58" font-weight="900">${num(v)}</text>
+    <text x="100" y="142" text-anchor="middle" font-size="${lbl.length > 12 ? 11 : 13}" font-weight="800" letter-spacing="1.5"${lbl.length > 15 ? ' textLength="112" lengthAdjust="spacingAndGlyphs"' : ""}>${esc(lbl)}</text>
+  </g></svg></div>`;
+}
 function myEssayHTML(e) {
   return `<div class="card essay-self">
     <div class="row between"><b>📝 Esse natijangiz</b><span class="pill-tag done">${e.expert ? "🎓 Ekspert baholadi" : "AI tekshirdi"}</span></div>
-    <div class="stamp-drop ${essayLevel(e.score_75)[0]}"><b>${num(e.score_75)}</b><span>ball · ${essayLevel(e.score_75)[1]}</span><small>${e.scale} ballik shkala</small></div>
+    ${stampDrop(e.score_75, `ball · ${essayLevel(e.score_75)[1]}`, `★ IDROK ★ ${e.expert ? "ekspert bahosi" : "AI bahosi"} ★ ${e.scale} ballik shkala `)}
     ${(e.criteria || []).map(c => `<div class="crit"><b>${esc(e.titles[c.key] || c.key)}</b><span class="crit-pts ${c.score >= 2 ? "full" : c.score >= 1 ? "mid" : "low"}">${num(c.score)}<small>/2</small></span><p>${esc(c.comment)}</p></div>`).join("")}
     ${e.comment ? `<p class="muted small" style="margin:0">💬 ${esc(e.comment)}</p>` : ""}
     <span class="muted small">Ball o'qituvchingizga yuborildi va test bilan birga umumiy (Rasch) natijangizga qo'shiladi.${e.teacher_changed ? " O'qituvchi bahoni o'zgartirgan." : ""}</span></div>`;
@@ -2431,10 +2478,10 @@ function mockCardHTML(c) {
     <p class="mk-note">${hm(s.entry_until)} gacha istalgan payt kirasiz, ${hm(s.closes_at)} da hammaga birdan yopiladi — kech kirsangiz, vaqtingiz kamroq.</p>
     ${c.signups ? `<div class="mk-people"><span class="faces">${faces}</span><b>${c.signups} kishi qatnashmoqchi</b></div>` : ""}
     ${action}
-    <small class="mk-note2">${c.has_pass ? "💎 Tarifingiz bilan — bu mock siz uchun bepul"
+    ${c.attempt || phase === "late" || phase === "closed" ? "" : `<small class="mk-note2">${c.has_pass ? "💎 Tarifingiz bilan — bu mock siz uchun bepul"
       : price && c.first_free ? `🎁 Birinchi mockingiz bepul. Keyingilari — ${sum(price)} so'mdan${c.sells_pass ? " yoki 💎 tarif bilan" : ""}.`
       : price ? `💳 ${sum(price)} so'mdan${c.sells_pass ? " · 💎 tarif olsangiz — hamma mock bepul" : " · esseni kim tekshirishini boshlashda tanlaysiz"}`
-      : "🎁 Bepul mock — qatnashing"}</small>
+      : "🎁 Bepul mock — qatnashing"}</small>`}
     <div class="mk-info"><span>⚖️</span><span><b>Natija Rasch modelida hisoblanadi:</b> qancha ko'p odam qatnashsa, natijangiz haqiqiy imtihondagidek chiqadi. Do'stlaringizni ham chaqiring.</span></div>
   </section>`;
 }
@@ -4006,6 +4053,25 @@ VIEWS.practice = async () => {
   };
 };
 
+// «Tekshirilmoqda» — bir marta chiziladi (har so'rovda qayta chizilsa animatsiya sakraydi); soniya va bosqich o'zi yangilanadi
+function essayWaitLive(box) {
+  if (box.querySelector(".ew-live")) return;
+  const t0 = Date.now();
+  box.innerHTML = `<div class="card essay-wait live ew-live" role="status">
+    <div class="ew-head"><span class="ew-orb" aria-hidden="true"><i>✍️</i></span>
+      <span><b>Essengiz tekshirilmoqda</b><small><span class="ew-sec">0</span> soniya · odatda 20–60</small></span></div>
+    <ol class="ew-steps"><li class="done">Qabul qilindi</li><li class="on">AI o'qiyapti</li><li>Baho qo'yiladi</li></ol>
+    <div class="run"><i></i></div>
+    <span class="small ew-note">Sahifani yopsangiz ham natija saqlanadi — bot xabar beradi.</span></div>`;
+  const card = box.firstElementChild, sec = card.querySelector(".ew-sec"), li = card.querySelectorAll(".ew-steps li");
+  const tick = setInterval(() => {
+    if (!document.body.contains(card)) return clearInterval(tick);
+    const n = Math.round((Date.now() - t0) / 1000);
+    sec.textContent = n;
+    if (n >= 15 && li[2].className !== "on") { li[1].className = "done"; li[2].className = "on"; }
+  }, 1000);
+}
+
 async function watchPractice(id, note = "Ustozingiz kreditidan tekshirildi.") {
   const box = document.getElementById("my-essay"); if (!box) return;
   box.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -4015,8 +4081,7 @@ async function watchPractice(id, note = "Ustozingiz kreditidan tekshirildi.") {
     if (!document.body.contains(box)) return;
     if (e && e.status === "graded") { box.innerHTML = myEssayHTML(e).replace("Ball o'qituvchingizga yuborildi va test bilan birga umumiy (Rasch) natijangizga qo'shiladi.", note); haptic("success"); return; }
     if (e && e.status === "failed") { box.innerHTML = `<div class="card essay-wait"><b>❗️ AI tekshira olmadi</b><span class="muted small">Kredit qaytarildi — keyinroq qayta yuboring.</span></div>`; return; }
-    box.innerHTML = `<div class="card essay-wait live" role="status"><b><span class="spin"></span> Essengiz tekshirilmoqda…</b>
-      <div class="run"><i></i></div><span class="small">Odatda 20–60 soniya. Sahifani yopsangiz ham natija saqlanadi — bot xabar beradi.</span></div>`;
+    essayWaitLive(box);
     await new Promise(r => setTimeout(r, 4000));
   }
 }
