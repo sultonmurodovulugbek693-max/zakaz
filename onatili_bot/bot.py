@@ -3102,7 +3102,7 @@ def limit_memory() -> None:
     """
     Render (Linux): har oqim o'z xotira «arenasini» ochmasin — ikkitasi yetadi (aks holda bo'shagan xotira
     tizimga qaytmay, jarayon asta-sekin kattalashadi). Fon ishlari (PDF, Excel, baza) bir vaqtda ko'pi bilan
-    WORKER_THREADS ta — o'nlab PDF birdan yasalib xotira to'lmasin (baza ulanishlari ham 8 ta).
+    WORKER_THREADS ta — o'nlab PDF birdan yasalib xotira to'lmasin (baza ulanishlari ham shuncha — DB_POOL_MAX).
     """
     try:
         import ctypes
@@ -3113,7 +3113,8 @@ def limit_memory() -> None:
     asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=WORKER_THREADS))
 
 
-WORKER_THREADS = int(os.getenv("WORKER_THREADS") or 8)
+# Mockda 1000+ o'quvchi birdan kirganda 8 ta oqim / 8 ta ulanish navbatga tiqilib, sahifa ochilmay qolardi
+WORKER_THREADS = int(os.getenv("WORKER_THREADS") or 16)
 
 
 async def main() -> None:

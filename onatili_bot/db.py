@@ -564,7 +564,7 @@ def _get_pool():
     with _pool_lock:
         if _pool is None:
             _pool = ConnectionPool(
-                DATABASE_URL, min_size=1, max_size=8, open=True, timeout=30,
+                DATABASE_URL, min_size=1, max_size=int(os.getenv("DB_POOL_MAX") or 12), open=True, timeout=30,
                 # prepare_threshold=None — tayyorlangan so'rovlar keshlanmaydi: deployda jadvalga ustun qo'shilsa,
                 # eski ulanishlar «cached plan must not change result type» xatosini bermaydi (Neon pooler ham shuni xohlaydi)
                 kwargs={"row_factory": dict_row, "autocommit": False, "prepare_threshold": None},
