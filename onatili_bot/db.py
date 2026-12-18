@@ -504,6 +504,8 @@ MIGRATIONS = [
     ("tests", "mock_state", "TEXT NOT NULL DEFAULT ''"),     # '' → soon (30 daq qoldi) → opened → done (natija va sertifikat)
     # Jadvalli mockda price — «🤖 AI tekshiradi» narxi, price_teacher — «👩‍🏫 Ustoz tekshiradi» narxi (0 — bepul)
     ("tests", "price_teacher", "INTEGER NOT NULL DEFAULT 0"),
+    # 45 talik onlayn mock: «🎁 Bepul esse» — hamma o'quvchi esse yozadi, AI tekshiradi (ustoz kreditidan), to'lovsiz
+    ("tests", "free_essay", "INTEGER NOT NULL DEFAULT 0"),
     ("essay_payments", "choice", "TEXT"),
     ("student_passes", "stage", "INTEGER NOT NULL DEFAULT 0"),
     # Esse uchun yechilgan kredit: wallet — o'quvchining ustozdagi krediti, teacher — ustozning AI krediti.
@@ -2899,6 +2901,11 @@ def set_test_channels(test_id: int, channels: list[dict]) -> None:
 def set_sheet_style(test_id: int, style: str) -> None:
     with connect() as conn:
         conn.execute("UPDATE tests SET sheet_style = ? WHERE id = ?", (style, test_id))
+
+
+def set_free_essay(test_id: int, on: bool) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE tests SET free_essay = ? WHERE id = ?", (1 if on else 0, test_id))
 
 
 def set_check_mode(test_id: int, check_mode: str) -> None:

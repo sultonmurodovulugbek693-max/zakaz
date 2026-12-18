@@ -339,6 +339,7 @@ async def test_info(request: web.Request) -> web.Response:
         "last_name": await run(db.last_name_used, user["id"]), "ai": essay_ai.essay_enabled(),
         # Katta mock (45 savol): esse matni o'rniga bali kiritiladi; matn maydoni — faqat oldin to'lagan bo'lsa
         "essay_text": test["fmt"] == "esse" or essay_on,
+        "free_essay": free_essay(test),  # 45 talik mock: esse hamma uchun bepul, AI tekshiradi
         "essay_open": essay_on,  # yo'q — ustozda tarif yo'q: test essesiz yechiladi
         "essay_pay": None if previous or not essay_on else await essay_pay_info(test, user),
         "essay_warning": None if previous or not essay_on else await essay_warning(test, user),
@@ -351,7 +352,7 @@ async def essay_warning(test: dict, user: dict) -> str | None:
     """Ustozning o'quvchisi: esse ustoz limitidan — limit tugagan bo'lsa ogohlantirish (esseni ustoz o'zi baholaydi)."""
     if test["fmt"] not in ("milliy", "esse") or not essay_ai.essay_enabled() or test["owner_id"] == user["id"]:
         return None
-    if await is_outsider(test, user["id"]):
+    if not free_essay(test) and await is_outsider(test, user["id"]):
         return None
     if await run(plans.can_use_ai, test["owner_id"], "essays"):  # kredit yoki obunaning oylik limiti
         return None
@@ -573,10 +574,17 @@ async def essay_bought(test: dict, student_id: int) -> bool:
     return bool(pay and pay["status"] == "paid" and int(pay.get("amount") or 0) > 0 and pay.get("choice") != "none")
 
 
+def free_essay(test: dict) -> bool:
+    """45 talik onlayn mock «🎁 Bepul esse» bilan: hamma o'quvchi esse yozadi, AI ustoz kreditidan tekshiradi, to'lov yo'q."""
+    return test["fmt"] == "milliy" and (test.get("mode") or "online") == "online" and bool(test.get("free_essay"))
+
+
 async def essay_allowed(test: dict, student_id: int) -> bool:
     """Shu o'quvchi shu onlayn testda esse matnini yoza oladimi: esse mocki — ustozda tarif bor (yoki o'quvchi to'lagan /
     krediti bor). 45 talik mockda faqat ball kiritiladi (oldin to'lagan bo'lsa — yozadi)."""
     if test["fmt"] == "milliy":
+        if free_essay(test) and await run(plans.essay_open, test["owner_id"]):
+            return True
         return await essay_bought(test, student_id)
     if test["fmt"] != "esse":
         return False
@@ -911,6 +919,22 @@ async def schedule_save(request: web.Request) -> web.Response:
     return ok({"schedule": schedule_view(await run(db.get_test, test["id"]))})
 
 
+async def free_essay_save(request: web.Request) -> web.Response:
+    """Ustoz: 45 talik onlayn mockda «🎁 Bepul esse»ni yoqadi / o'chiradi (oldin yaratilgan mockda ham). Yoqilgach
+    hali topshirmaganlar esse yozadi va AI bepul tekshiradi; topshirib bo'lganlar natijasi o'zgarmaydi."""
+    user = await auth(request)
+    test = await own_test(request, user)
+    if test["fmt"] != "milliy" or (test.get("mode") or "online") != "online":
+        raise ApiError(400, "«🎁 Bepul esse» — faqat 45 talik onlayn mock uchun")
+    if test["closed"]:
+        raise ApiError(409, "Natijalar e'lon qilingan — o'zgartirib bo'lmaydi")
+    on = bool((await body(request)).get("on"))
+    if on and not await run(plans.essay_open, user["id"]):
+        raise ApiError(403, "«🎁 Bepul esse» uchun tarif kerak (esse AI'da kreditingizdan tekshiriladi)", plan=True)
+    await run(db.set_free_essay, test["id"], on)
+    return ok({"free_essay": on})
+
+
 FILE_MAX = 20 * 1024 * 1024  # Telegram bot API yuklab olish chegarasi
 MAX_TEST_FILES = 30
 
@@ -1088,6 +1112,8 @@ async def essay_ai_charge(test: dict, student_id: int) -> str | None:
     yechilgan kredit qaytariladi (bot.grade_one)."""
     if not essay_ai.essay_enabled():
         return None
+    if free_essay(test):  # «🎁 Bepul esse»: hamma uchun — ustoz kreditidan (tugasa ustoz qo'lda baholaydi)
+        return await _teacher_charge(test["owner_id"]) if await run(plans.essay_open, test["owner_id"]) else None
     if test["fmt"] != "esse":
         return None  # katta mockda (45 savol) AI esseni tekshirmaydi — ballni ustoz yoki o'quvchi qo'lda kiritadi
     if not await run(plans.essay_open, test["owner_id"]) and not await paid_for_essay(test, student_id):
@@ -2651,6 +2677,9 @@ async def create_test(request: web.Request) -> web.Response:
             raise ApiError(400, f"Begonalar uchun esse narxi kamida {plans.money(floor)} so'm bo'lsin")
         if len(_digits(card)) < 12:
             raise ApiError(400, "Begonalar to'laydigan kartangiz raqamini yozing")
+    want_free_essay = fmt == "milliy" and mode == "online" and bool(payload.get("free_essay"))
+    if want_free_essay and not await run(plans.essay_open, user["id"]):
+        raise ApiError(403, "«🎁 Bepul esse» uchun tarif kerak (esse AI'da kreditingizdan tekshiriladi)", plan=True)
     check_mode = "paid" if payload.get("check_mode") == "paid" and mode == "offline" else "free"
     if check_mode == "paid" and not essay_ai.paid_enabled():
         raise ApiError(400, "Pullik AI tekshiruvi hali ulanmagan — admin bilan bog'laning")
@@ -2659,6 +2688,8 @@ async def create_test(request: web.Request) -> web.Response:
     await run(db.set_theme, test["id"], theme)
     if check_mode == "paid":
         await run(db.set_check_mode, test["id"], "paid")
+    if want_free_essay:
+        await run(db.set_free_essay, test["id"], True)
     if price:
         await run(db.set_test_price, test["id"], price)
         await run(db.set_setting, f"teacher_card:{user['id']}", card)
@@ -2749,6 +2780,8 @@ async def copy_test(request: web.Request) -> web.Response:
         await run(db.set_check_mode, copy["id"], "paid")
     if test.get("price"):
         await run(db.set_test_price, copy["id"], int(test["price"]))
+    if test.get("free_essay"):
+        await run(db.set_free_essay, copy["id"], True)
     return ok({"ok": True, "id": copy["id"], "code": copy["code"]})
 
 
@@ -2811,7 +2844,7 @@ async def teacher_test(request: web.Request) -> web.Response:
                  "theme": test.get("theme") or "classic", "variants": list(keys), "created_at": test["created_at"],
                  "essay_topic": test.get("essay_topic"), "max_points": max_points(test["items"], test["fmt"]),
                  "channels": public_channels(test["channels"]), "mode": test.get("mode") or "online",
-                 "sheets_sent": bool(test.get("sheets_sent")),
+                 "sheets_sent": bool(test.get("sheets_sent")), "free_essay": free_essay(test),
                  "sheet_style": sheet_styles.style_of(test),
                  "written_modes": written_modes_view(test) if test.get("mode") == "offline" else None},
         "sheet_styles": sheet_styles.STYLES,
@@ -5201,6 +5234,7 @@ def create_app() -> web.Application:
     app.router.add_post("/api/test/{code:\\d{5}}/mock-choice", mock_choice)
     app.router.add_get("/mf/{token}", mock_file)
     app.router.add_post("/api/teacher/test/{test_id:\\d+}/schedule", schedule_save)
+    app.router.add_post("/api/teacher/test/{test_id:\\d+}/free-essay", free_essay_save)
     app.router.add_post("/api/teacher/test/{test_id:\\d+}/files", files_upload)
     app.router.add_post("/api/teacher/test/{test_id:\\d+}/files/{file_id:\\d+}/delete", file_delete)
     app.router.add_get("/api/teacher/wallet-payments", wallet_payments_list)
