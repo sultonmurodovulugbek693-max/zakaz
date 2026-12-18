@@ -253,6 +253,9 @@ MAX_TEST_CHANNELS = 3
 
 async def test_gate(test: dict, user: dict, recheck: bool = False) -> None:
     """O'qituvchi testga qo'shgan kanallar: o'quvchi obuna bo'lmaguncha testni ocholmaydi va javob yuborolmaydi."""
+    # Ilovada (Mini App) obuna tekshirilmaydi: mock paytida 1000+ o'quvchi birdan kirganda Telegram so'rovlari
+    # navbatga tiqilib, sahifa ochilmay qolardi. Majburiy obuna — faqat botda (/start va bot ichidagi test).
+    return
     if not test.get("channels") or test["owner_id"] == user["id"] or user["id"] in ADMIN_IDS or "missing_in" not in HOOKS:
         return
     if (test.get("mode") or "online") == "offline":  # oflayn testda majburiy obuna yo'q (eski testlarda qolgan bo'lsa ham)
