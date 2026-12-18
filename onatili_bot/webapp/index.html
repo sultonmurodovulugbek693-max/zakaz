@@ -1780,7 +1780,10 @@ VIEWS.answer = async ({ code }) => {
     if (sent || !$app.contains(thisView)) { clearInterval(S.pingTimer); return; }
     lastPing = Date.now(); pingWait = null;
     const answered = Object.keys(answers).length + Object.values(written).filter(x => x && x.trim()).length + ((essayEl || scoreEl || { value: "" }).value.trim() ? 1 : 0);
-    api(`/api/test/${t.code}/ping`, { name: nameEl.value, answered, total: choices.length + texts.length + (essayEl || scoreEl ? 1 : 0) }).catch(() => {});
+    api(`/api/test/${t.code}/ping`, { name: nameEl.value, answered, total: choices.length + texts.length + (essayEl || scoreEl ? 1 : 0) })
+      .then(r => {  // ustoz «🎁 Bepul esse»ni yoqdi — esse maydoni o'zi chiqadi (javoblar saqlanadi)
+        if (r && r.free_essay && scoreOnly && !sent && S.essayRefreshed !== t.code && $app.contains(thisView)) { S.essayRefreshed = t.code; save(); clearInterval(S.pingTimer); toast("🎁 Esse bepul — endi esseni yozishingiz mumkin"); rerender(); }
+      }).catch(() => {});
   }
   function pingSoon() { if (!pingWait) pingWait = setTimeout(ping, Math.max(0, 5000 - (Date.now() - lastPing))); }
   S.pingTimer = setInterval(ping, 20000);

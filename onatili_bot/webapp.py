@@ -2285,7 +2285,7 @@ async def ping(request: web.Request) -> web.Response:
         raise ApiError(400, "Noto'g'ri ma'lumot")
     name = " ".join(str(payload.get("name") or "").split())[:60]
     await run(db.live_ping, test["id"], user["id"], name if len(name) >= 3 else user["name"] or "Ismsiz", answered, total)
-    return ok({"ok": True})
+    return ok({"ok": True, "free_essay": free_essay(test)})  # ustoz «🎁 Bepul esse»ni yoqsa — ilova o'zi yangilanadi
 
 
 async def live(request: web.Request) -> web.Response:
