@@ -2271,11 +2271,35 @@ async def my_essay_self(request: web.Request) -> web.Response:
     return ok({"ok": True, "status": "self", "can_self": True, "score_75": essay_to_75(score)})
 
 
+_PING_SEEN: dict = {}   # (kod, o'quvchi) → oxirgi bazaga yozilgan vaqt
+_PING_TESTS: dict = {}  # kod → (vaqt, test) — har ping uchun bazadan o'qilmaydi
+PING_WRITE_EVERY = 60   # jonli ekran uchun bazaga ko'pi bilan har 60 soniyada bir marta
+PING_TEST_TTL = 30
+
+
 async def ping(request: web.Request) -> web.Response:
-    """O'quvchi test yechayotganda har bir necha soniyada: nechta savol belgilangan — o'qituvchining jonli ekrani uchun."""
-    user = await auth(request)
+    """O'quvchi test yechayotganda har bir necha soniyada: nechta savol belgilangan — o'qituvchining jonli ekrani uchun.
+    1000+ o'quvchili mockda eng ko'p keladigan so'rov — shuning uchun yengil: faqat imzo tekshiriladi (obuna emas),
+    test xotiradan olinadi va bazaga har o'quvchi uchun ko'pi bilan har PING_WRITE_EVERY soniyada yoziladi."""
+    user = await current_user(request)
     payload = await body(request)
-    test = await run(db.get_test_by_code, request.match_info["code"])
+    code, now = request.match_info["code"], time.time()
+    cached = _PING_TESTS.get(code)
+    if cached and now - cached[0] < PING_TEST_TTL:
+        test = cached[1]
+    else:
+        test = await run(db.get_test_by_code, code)
+        if len(_PING_TESTS) > 200:
+            _PING_TESTS.clear()
+        _PING_TESTS[code] = (now, test)
+    if not test or test["closed"] or (test.get("mode") or "online") == "offline":
+        return ok({"ok": False})
+    key = (code, user["id"])
+    if now - _PING_SEEN.get(key, 0) < PING_WRITE_EVERY:
+        return ok({"ok": True, "free_essay": free_essay(test)})
+    if len(_PING_SEEN) > 20000:
+        _PING_SEEN.clear()
+    _PING_SEEN[key] = now
     if not test or test["closed"] or (test.get("mode") or "online") == "offline":
         return ok({"ok": False})
     try:
