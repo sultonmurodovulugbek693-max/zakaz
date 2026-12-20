@@ -9,4 +9,6 @@ import sys
 
 BOT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onatili_bot")
 sys.path.insert(0, BOT_DIR)
-runpy.run_path(os.path.join(BOT_DIR, "bot.py"), run_name="__main__")
+# PROXY_TO berilgan bo'lsa — bot boshqa serverda; bu yerda faqat eski manzil uchun proksi ishlaydi
+script = "proxy.py" if os.getenv("PROXY_TO") else "bot.py"
+runpy.run_path(os.path.join(BOT_DIR, script), run_name="__main__")
