@@ -529,12 +529,24 @@ class _Connection:
 
     def __init__(self, raw, postgres: bool):
         self.raw, self.postgres = raw, postgres
+        self.in_tx = False
 
     def execute(self, sql: str, params: tuple | list = ()):
         if self.postgres:
             # psycopg «%» ni o'zgaruvchi joyi deb o'qiydi: LIKE '%claude%' → «got '%c'» xatosi. Avval % → %%, keyin ? → %s
             sql = sql.replace("%", "%%").replace("?", "%s")
+            # Ulanish autocommit: oddiy SELECT bazaga bir marta boradi (BEGIN/COMMIT'siz — har biri ~20 ms tejaladi).
+            # Birinchi yozuvdan oldin BEGIN — shu blokdagi yozuvlar bitta tranzaksiya, xatoda hammasi bekor qilinadi
+            if not self.in_tx and not _is_plain_read(sql):
+                self.raw.execute("BEGIN")
+                self.in_tx = True
         return self.raw.execute(sql, params)
+
+
+def _is_plain_read(sql: str) -> bool:
+    head = sql.lstrip()[:6].upper()
+    upper = sql.upper()
+    return head == "SELECT" and " FOR UPDATE" not in upper and " FOR SHARE" not in upper
 
 
 _pool = None
@@ -567,7 +579,7 @@ def _get_pool():
                 DATABASE_URL, min_size=1, max_size=int(os.getenv("DB_POOL_MAX") or 12), open=True, timeout=30,
                 # prepare_threshold=None — tayyorlangan so'rovlar keshlanmaydi: deployda jadvalga ustun qo'shilsa,
                 # eski ulanishlar «cached plan must not change result type» xatosini bermaydi (Neon pooler ham shuni xohlaydi)
-                kwargs={"row_factory": dict_row, "autocommit": False, "prepare_threshold": None},
+                kwargs={"row_factory": dict_row, "autocommit": True, "prepare_threshold": None},  # tranzaksiya — _Connection.execute
                 check=_check_if_idle,  # uzilib qolgan ulanish qayta ochiladi (yaqinda ishlatilgani — tekshiruvsiz)
                 reset=_mark_returned,
             )
@@ -578,7 +590,7 @@ def _get_pool():
 def connect():
     """Tranzaksiya: muvaffaqiyatli bo'lsa saqlanadi, xato bo'lsa bekor qilinadi."""
     if POSTGRES:
-        with _get_pool().connection() as raw:  # chiqishda commit / xatoda rollback
+        with _get_pool().connection() as raw:  # chiqishda: BEGIN bo'lgan bo'lsa — commit, xatoda rollback
             yield _Connection(raw, True)
         return
     raw = sqlite3.connect(DB_PATH)

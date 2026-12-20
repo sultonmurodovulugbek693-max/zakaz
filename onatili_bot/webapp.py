@@ -177,6 +177,14 @@ async def bootstrap(request: web.Request) -> web.Response:
         run(plans.card), run(db.open_payment, uid))
     sales, credit_mode, essay_open_me = await asyncio.gather(run(plans.sales_on), run(plans.credit_mode, uid),
                                                              run(plans.essay_open, uid))
+
+    async def none():
+        return None
+    (link_ok, mocks, passes, practice_rows, routed, share, min_price, experts_ok, expert_rows, claude) = await asyncio.gather(
+        run(can_link, uid), mock_cards(user), pass_offers(user), run(db.practice_of_student, uid, 30),
+        run(plans.platform_routed, uid), run(plans.platform_share), run(plans.min_essay_price),
+        none() if essay_ai.essay_enabled() else run(experts_available),
+        run(db.expert_queue, uid) if unlimited else none(), run(claude_capacity) if unlimited else none())
     teacher_tests = []
     for test in tests:
         totals = all_totals.get(test["id"], [])
@@ -204,7 +212,7 @@ async def bootstrap(request: web.Request) -> web.Response:
         # Bot hamma uchun bepul: test yaratish obunasiz ham mumkin; tarif (obuna) faqat esse bo'limini ochadi
         "can_create": True,
         "essay_open": essay_open_me,  # testlarimda 45-esse ochiqmi (yo'q — «💎 Tarif» taklifi)
-        "can_link": await run(can_link, uid),  # «👥 O'quvchilarim» va «🤖 AI» yorliqlari (yopiq bo'lsa — ko'rinmaydi)
+        "can_link": link_ok,  # «👥 O'quvchilarim» va «🤖 AI» yorliqlari (yopiq bo'lsa — ko'rinmaydi)
         "can_mock": essay_open_me,  # «📅 E'lon qilish» va «Bugungi mock»ni hammaga ko'rsatish — tarif bilan
         "credit_mode": credit_mode,  # AI esse kreditdan (obuna emas): «🤖 AI» bo'limi ko'rinadi
         "is_admin": plans.is_admin(uid),  # AI modellarini tanlash (mini app «🤖 AI») — faqat admin
@@ -213,26 +221,25 @@ async def bootstrap(request: web.Request) -> web.Response:
         "ai_credits": None if unlimited else credits,
         # o'quvchilar essesini hozir AI tekshira oladimi (kredit yoki obunaning oylik limiti) — «tugagan» ogohlantirishi uchun
         "essay_ai_ok": essay_ai_ok,
-        "mocks": await mock_cards(user),  # «Bugungi mock» kartalari (FREE_IDS / admin ustozlarniki)
-        "passes": await pass_offers(user),  # «💎 Tarif»: muddat davomida ustozning hamma mocklari bepul
+        "mocks": mocks,  # «Bugungi mock» kartalari (FREE_IDS / admin ustozlarniki)
+        "passes": passes,  # «💎 Tarif»: muddat davomida ustozning hamma mocklari bepul
         # O'quvchi: ulangan ustozlari — «✍️ Esse tekshirish» (ustoz kreditidan)
         # Begona ham: ustozning ommaviy havolasini ochgan bo'lsa (bepul esselari va krediti shu yerda)
         # «✍️ Esse» (o'quvchi panelida): hohlagan odam kiradi — ustoz kodi bilan (ustoz limitidan) yoki bot orqali
-        "practice": essay_ai.essay_enabled() or await run(experts_available),  # AI yo'q bo'lsa ham — ekspert bor
+        "practice": essay_ai.essay_enabled() or experts_ok,  # AI yo'q bo'lsa ham — ekspert bor
         # «📊 Natijalar»da «✍️ Esselarim»: o'zi tekshirtirgan esselar (shaxsiy — ustozga ro'yxat bo'lib bormaydi)
         "essays": [{"id": p["id"], "status": p["status"], "topic": p["topic"], "created_at": p["created_at"],
                     "score_75": essay_to_75(p["ai_score"]), "words": len(p["text"].split()),
                     "photos": len(p.get("photos") or [])}
-                   for p in await run(db.practice_of_student, uid, 30)],
+                   for p in practice_rows],
         "my_card": my_card,
         # Begona o'qituvchi: begonalar puli platformaga, ulushi balansiga; esse narxi kamida min_price
-        "revshare": {"teacher_percent": 100 - await run(plans.platform_share), "min_price": await run(plans.min_essay_price)}
-        if await run(plans.platform_routed, uid) else None,
+        "revshare": {"teacher_percent": 100 - share, "min_price": min_price} if routed else None,
         "paid_ai": essay_ai.paid_enabled(),  # oflayn testda «💎 AI tekshiruvi (Claude)» tanlovi
         "free_ai": unlimited and essay_ai.enabled(),  # yozma javoblarni bepul Gemini o'qiydi
         "can_public": unlimited,  # «Bugungi mock»ni hamma o'quvchiga ko'rsatish — faqat FREE_IDS / admin
-        "expert_waiting": len(await run(db.expert_queue, uid)) if unlimited else 0,  # «🎓 Ekspert»: baholanmagan esselar
-        "claude": await run(claude_capacity) if unlimited else None,  # Claude yana nechta esse tekshira oladi
+        "expert_waiting": len(expert_rows) if unlimited else 0,  # «🎓 Ekspert»: baholanmagan esselar
+        "claude": claude if unlimited else None,  # Claude yana nechta esse tekshira oladi
         "default_channel": DEFAULT_MOCK_CHANNEL if unlimited else None,  # yangi mockda majburiy obuna — oldindan
         "joins_pending": sum(1 for r in joins if r["status"] == "pending"),
         "my_teachers": [t["full_name"] or "Ustoz" for t in teachers],
@@ -327,19 +334,21 @@ async def test_info(request: web.Request) -> web.Response:
             "essay_sent": {"number": mine["number"], "words": len(mine["text"].split()), "name": mine["name"]} if mine else None,
             "readers": essay_ai.readers() if essay_on else [],  # qog'ozdagi esse rasmini botga yuborsa — AI matnga aylantiradi
         })
-    previous = await run(db.find_attempt, test["id"], user["id"])
+    # Bir-biriga bog'liq bo'lmagan so'rovlar — parallel (mock boshida 1000+ o'quvchi birdan ochadi)
+    previous, keys, last_name, files = await asyncio.gather(
+        run(db.find_attempt, test["id"], user["id"]), run(db.get_keys, test["id"]),
+        run(db.last_name_used, user["id"]), files_view(test))
     if not previous:
         await test_gate(test, user, recheck=request.query.get("recheck") == "1")
         await mock_gate(test, user)  # «Bugungi mock»: vaqt oralig'i va (pullik bo'lsa) to'lov
     essay_on = await essay_allowed(test, user["id"])  # tarif yo'q yoki «Essesiz» tanlangan — esse maydoni yo'q
-    keys = await run(db.get_keys, test["id"])
     return ok({
-        "schedule": schedule_view(test), "files": await files_view(test),
+        "schedule": schedule_view(test), "files": files,
         "code": test["code"], "title": test["title"], "fmt": test["fmt"],
         "format": format_title(test["fmt"], test["count"]), "items": public_items(test),
         "variants": list(keys), "closed": bool(test["closed"]), "theme": test.get("theme") or "classic",
         "essay_topic": test.get("essay_topic"), "submitted": previous["id"] if previous else None,
-        "last_name": await run(db.last_name_used, user["id"]), "ai": essay_ai.essay_enabled(),
+        "last_name": last_name, "ai": essay_ai.essay_enabled(),
         # Katta mock (45 savol): esse matni o'rniga bali kiritiladi; matn maydoni — faqat oldin to'lagan bo'lsa
         "essay_text": test["fmt"] == "esse" or essay_on,
         "free_essay": free_essay(test),  # 45 talik mock: esse hamma uchun bepul, AI tekshiradi
